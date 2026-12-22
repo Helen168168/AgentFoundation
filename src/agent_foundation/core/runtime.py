@@ -1,4 +1,6 @@
 import asyncio
+import logging
+from collections.abc import Sequence
 
 from langchain_core.messages import BaseMessage, SystemMessage
 
@@ -9,26 +11,35 @@ from agent_foundation.core.state import (
     create_initial_state,
 )
 from agent_foundation.core.tool_executor import ToolExecutor
+from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.manager import MiddlewareManager
 from agent_foundation.models.model_adapter import ModelAdapter
+
+logger = logging.getLogger("agent_foundation")
 
 
 class AgentRuntime:
-    """Execute the model-tool-model agent loop."""
-
     def __init__(
         self,
         model_adapter: ModelAdapter,
         tool_executor: ToolExecutor,
         system_prompt: str = "",
         max_model_calls: int = 10,
+        middlewares: Sequence[AgentMiddleware] = (),
     ) -> None:
+
         if max_model_calls <= 0:
-            raise ValueError("max_model_calls must be greater than 0")
+            raise ValueError("最大模型调用次数必须大于 0")
 
         self._model_adapter = model_adapter
+
         self._tool_executor = tool_executor
+
         self._system_prompt = system_prompt
+
         self._max_model_calls = max_model_calls
+
+        self._middleware = MiddlewareManager(middlewares)
 
     def invoke(self, messages: list[BaseMessage]) -> ExecutionResult:
         """Run the agent synchronously with an isolated message history."""
@@ -57,37 +68,122 @@ class AgentRuntime:
             error=error,
         )
 
-    async def ainvoke(self, state: AgentState) -> AgentState:
-        """Run the complete agent loop without mutating the input state."""
+    async def ainvoke(
+        self,
+        state: AgentState,
+    ) -> AgentState:
 
-        current_state = create_initial_state(state["messages"])
-        current_state["status"] = "running"
+        # 每次执行创建独立状态。
+        state = create_initial_state(state["messages"])
+
+        state["status"] = "running"
 
         try:
+            # 1. 初始化中间件状态
+            self._middleware.initialize_state(state)
+
+            # 2. 收集业务工具及中间件工具
+            tools = [
+                *self._tool_executor.get_tools(),
+                *self._middleware.collect_tools(state),
+            ]
+
+            # 每次执行使用独立工具注册表。
+            executor = ToolExecutor(tools)
+
+            # 3. 组装系统提示词
+            system_prompt = self._middleware.build_system_prompt(self._system_prompt)
+
+            # 4. Agent 执行前钩子
+            await self._middleware.before_agent(state)
+
+            # 5. Agent Loop
             while True:
-                if current_state["iteration"] >= self._max_model_calls:
+                # Runtime 保留硬性终止保护。
+                if state["iteration"] >= self._max_model_calls:
                     raise RuntimeError("超过最大模型调用次数")
 
-                messages = list(current_state["messages"])
-                if self._system_prompt:
-                    messages.insert(0, SystemMessage(content=self._system_prompt))
+                # 6. 模型调用前
+                await self._middleware.before_model(state)
 
-                tools = self._tool_executor.get_tools()
-                current_state["iteration"] += 1
-                result = await self._model_adapter.ainvoke(messages=messages, tools=tools)
-                current_state["messages"].append(result)
+                messages = list(state["messages"])
+
+                if system_prompt:
+                    messages.insert(
+                        0,
+                        SystemMessage(
+                            content=system_prompt,
+                        ),
+                    )
+
+                state["iteration"] += 1
+
+                # 7. 调用模型
+                result = await self._model_adapter.ainvoke(
+                    messages=messages,
+                    tools=executor.get_tools(),
+                )
+
+                state["messages"].append(result)
+
+                # 8. 模型调用后
+                await self._middleware.after_model(
+                    state,
+                    result,
+                )
 
                 if result.invalid_tool_calls:
-                    raise RuntimeError("Model returned invalid tool calls")
+                    raise RuntimeError("模型返回了无效的工具调用")
 
+                # 9. 判断终止条件
                 if not result.tool_calls:
-                    current_state["status"] = "completed"
-                    return current_state
+                    state["status"] = "completed"
 
+                    break
+
+                # 10. 执行工具
                 for tool_call in result.tool_calls:
-                    tool_message = await self._tool_executor.execute(tool_call)
-                    current_state["messages"].append(tool_message)
+                    await self._middleware.before_tool(
+                        state,
+                        tool_call,
+                    )
+
+                    tool_result = await executor.execute(tool_call)
+
+                    # 11. 转换工具结果
+                    tool_result = await self._middleware.transform_tool_result(
+                        state,
+                        tool_call,
+                        tool_result,
+                    )
+
+                    # 12. 更新消息历史
+                    state["messages"].append(tool_result)
+
+                    await self._middleware.after_tool(
+                        state,
+                        tool_call,
+                        tool_result,
+                    )
+
         except Exception as exc:
-            current_state["status"] = "failed"
-            current_state["error"] = str(exc)
-            return current_state
+            state["status"] = "failed"
+
+            state["error"] = str(exc)
+
+        finally:
+            # 13. Agent 执行结束
+            try:
+                await self._middleware.after_agent(state)
+
+            except Exception as exc:
+                logger.error(
+                    "Agent 结束钩子执行失败：%s",
+                    type(exc).__name__,
+                )
+
+                if state["status"] != "failed":
+                    state["status"] = "failed"
+                    state["error"] = str(exc)
+
+        return state

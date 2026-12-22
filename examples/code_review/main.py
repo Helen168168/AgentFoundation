@@ -1,12 +1,9 @@
 import asyncio
-import os
+import logging
 
-from examples.code_review.tools import (
-    get_architecture_rules,
-    get_git_diff,
-)
+from examples.code_review.config import create_model
+from examples.code_review.subagents import create_subagents
 from langchain_core.messages import HumanMessage
-from langchain_openai import ChatOpenAI
 
 from agent_foundation import (
     create_agent,
@@ -16,54 +13,66 @@ from agent_foundation import (
 
 async def main() -> None:
 
-    # 1. 创建模型
-    model = ChatOpenAI(
-        model=os.environ["OPENROUTER_MODEL"],
-        api_key=os.environ["OPENROUTER_API_KEY"],
-        base_url="https://openrouter.ai/api/v1",
+    logging.basicConfig(
+        level=logging.INFO,
+        format=("%(asctime)s | %(levelname)s | %(message)s"),
     )
 
-    # 2. 创建 Agent
+    model = create_model()
+
+    subagents = create_subagents(model)
+
     agent = create_agent(
         model=model,
-        tools=[
-            get_git_diff,
-            get_architecture_rules,
-        ],
         system_prompt="""
-        你是一名代码架构审查专家。
+你是代码审查任务负责人。
 
-        执行任务时：
-        1. 获取代码变更。
-        2. 获取架构设计规范。
-        3. 根据规范审查代码。
-        4. 输出具体问题及修改建议。
+职责：
 
-        必须基于实际工具返回的数据进行审查。
-        不得编造问题。
-        使用简体中文输出。
-        """,
-        max_model_calls=10,
+1. 创建完整的审查任务计划。
+2. 委派前端架构审查。
+3. 委派后端架构审查。
+4. 委派前端安全审查。
+5. 委派后端安全审查。
+6. 收集各子 Agent 的执行结果。
+7. 汇总审查问题及执行状态。
+
+不得编造子 Agent 的执行结果。
+未完成的任务必须明确说明。
+使用简体中文输出。
+""",
+        subagents=subagents,
+        enable_logging=True,
+        enable_planning=True,
+        enable_context=True,
+        enable_offloading=True,
+        max_model_calls=30,
+        max_context_tokens=16000,
+        max_tool_tokens=4000,
     )
 
-    # 3. 初始化状态
     state = create_initial_state(
-        messages=[HumanMessage(content="请检查当前代码是否符合架构规范。")]
+        [HumanMessage(content=("执行完整的前后端代码架构及安全审查，并输出审查报告。"))]
     )
 
-    # 4. 执行 Agent
     result = await agent.ainvoke(state)
 
-    # 5. 输出执行结果
-    print("=" * 60)
+    print("\n" + "=" * 60)
     print("执行状态：", result["status"])
-    print("模型调用次数：", result["iteration"])
-    print("=" * 60)
+    print("主 Agent 模型调用次数：", result["iteration"])
+
+    print("\n任务计划：")
+
+    for todo in result.get("todos", []):
+        print(f"[{todo['status']}] {todo['content']}")
+
+    print("\n最终结果：")
 
     if result["status"] == "completed":
         print(result["messages"][-1].content)
+
     else:
-        print("执行失败：", result["error"])
+        print(result["error"])
 
 
 if __name__ == "__main__":
