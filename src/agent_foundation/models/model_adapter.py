@@ -22,7 +22,7 @@ class ModelAdapter:
         if not tools:
             return self._model
 
-        return self._model.bind_tools(list(tools))
+        return self._model.bind_tools(tools)
 
     async def ainvoke(
         self,
@@ -36,6 +36,6 @@ class ModelAdapter:
         result = await model.ainvoke(messages)
 
         if not isinstance(result, AIMessage):
-            raise TypeError("模型返回结果必须为 AIMessage")
+            raise TypeError(f"Expected AIMessage, got {type(result).__name__}")
 
         return result
