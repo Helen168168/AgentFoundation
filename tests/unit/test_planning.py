@@ -12,9 +12,9 @@ async def test_write_todos() -> None:
 
     middleware = PlanningMiddleware()
 
-    middleware.initialize_state(state)
-
     executor = ToolExecutor(middleware.get_tools(state))
+
+    assert state["extensions"] == {}
 
     result = await executor.execute(
         {
@@ -34,9 +34,12 @@ async def test_write_todos() -> None:
 
     assert result.status == "success"
 
-    assert state["todos"] == [
+    planning_state = state["extensions"]["planning"]
+    assert isinstance(planning_state, dict)
+    assert planning_state["todos"] == [
         {
             "content": "架构审查",
             "status": "pending",
         }
     ]
+    assert set(state["extensions"]) == {"planning"}

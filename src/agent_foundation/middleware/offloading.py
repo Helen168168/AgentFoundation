@@ -31,13 +31,6 @@ class OffloadingMiddleware(AgentMiddleware):
 
         self._counter = TokenCounter()
 
-    def initialize_state(
-        self,
-        state: AgentState,
-    ) -> None:
-
-        state["extensions"]["offloaded_files"] = set()
-
     def get_system_prompt(self) -> str:
 
         return """
@@ -68,7 +61,12 @@ class OffloadingMiddleware(AgentMiddleware):
         ) -> str:
             """分段读取当前任务已卸载的工具结果。"""
 
-            files = state["extensions"].get("offloaded_files")
+            offloading_state = state["extensions"].get("offloading")
+
+            if not isinstance(offloading_state, dict):
+                raise PermissionError("Offloaded file is not available to this task")
+
+            files = offloading_state.get("files")
 
             if not isinstance(files, set) or file_id not in files:
                 raise PermissionError("当前任务无权访问该文件")
@@ -112,15 +110,21 @@ class OffloadingMiddleware(AgentMiddleware):
         if tokens <= self._max_tool_tokens:
             return result
 
+        extensions = state.setdefault("extensions", {})
+        offloading_state = extensions.setdefault("offloading", {})
+
+        if not isinstance(offloading_state, dict):
+            raise RuntimeError("Offloading middleware state is invalid")
+
+        files = offloading_state.setdefault("files", set())
+
+        if not isinstance(files, set):
+            raise RuntimeError("Offloading middleware files state is invalid")
+
         file_id = await asyncio.to_thread(
             self._store.save,
             content,
         )
-
-        files = state["extensions"].get("offloaded_files")
-
-        if not isinstance(files, set):
-            raise RuntimeError("上下文卸载状态未初始化")
 
         files.add(file_id)
 

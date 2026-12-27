@@ -26,9 +26,9 @@ async def test_offloading(
 
     state = create_initial_state([])
 
-    middleware.initialize_state(state)
-
     original = "测试上下文内容" * 100
+
+    assert state["extensions"] == {}
 
     result = await middleware.transform_tool_result(
         state,
@@ -74,8 +74,6 @@ async def test_offloading(
     # 验证其他任务不能读取当前任务的文件。
     other_state = create_initial_state([])
 
-    middleware.initialize_state(other_state)
-
     other_executor = ToolExecutor(middleware.get_tools(other_state))
 
     denied = await other_executor.execute(
@@ -90,3 +88,4 @@ async def test_offloading(
     )
 
     assert denied.status == "error"
+    assert other_state["extensions"] == {}

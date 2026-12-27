@@ -14,12 +14,6 @@ class AgentMiddleware:
     ) -> list[ToolLike]:
         return []
 
-    def initialize_state(
-        self,
-        state: AgentState,
-    ) -> None:
-        pass
-
     def get_system_prompt(self) -> str:
         return ""
 

@@ -18,14 +18,6 @@ class MiddlewareManager:
 
         self._middlewares = tuple(middlewares)
 
-    def initialize_state(
-        self,
-        state: AgentState,
-    ) -> None:
-
-        for middleware in self._middlewares:
-            middleware.initialize_state(state)
-
     def collect_tools(
         self,
         state: AgentState,

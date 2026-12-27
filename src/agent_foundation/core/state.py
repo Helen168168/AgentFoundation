@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, TypedDict
 
 from langchain_core.messages import BaseMessage
 
@@ -49,7 +49,6 @@ class AgentState(TypedDict):
     status: AgentStatus
     error: str | None
 
-    todos: NotRequired[list[Todo]]
     extensions: dict[str, object]
 
 

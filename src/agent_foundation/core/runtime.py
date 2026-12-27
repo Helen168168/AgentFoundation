@@ -79,10 +79,7 @@ class AgentRuntime:
         state["status"] = "running"
 
         try:
-            # 1. 初始化中间件状态
-            self._middleware.initialize_state(state)
-
-            # 2. 收集业务工具及中间件工具
+            # 1. 收集业务工具及中间件工具
             tools = [
                 *self._tool_executor.get_tools(),
                 *self._middleware.collect_tools(state),

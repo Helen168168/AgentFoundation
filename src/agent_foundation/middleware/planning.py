@@ -15,13 +15,6 @@ class TodoInput(TypedDict):
 
 
 class PlanningMiddleware(AgentMiddleware):
-    def initialize_state(
-        self,
-        state: AgentState,
-    ) -> None:
-
-        state.setdefault("todos", [])
-
     def get_system_prompt(self) -> str:
         return """
         ## 任务规划规范
@@ -45,7 +38,13 @@ class PlanningMiddleware(AgentMiddleware):
         ) -> str:
             """创建或更新完整的任务计划。"""
 
-            state["todos"] = [
+            extensions = state.setdefault("extensions", {})
+            planning_state = extensions.setdefault("planning", {})
+
+            if not isinstance(planning_state, dict):
+                raise RuntimeError("Planning middleware state is invalid")
+
+            planning_state["todos"] = [
                 {
                     "content": todo["content"],
                     "status": todo["status"],

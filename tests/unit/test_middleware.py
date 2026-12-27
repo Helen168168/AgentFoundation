@@ -5,7 +5,7 @@ from agent_foundation.core.state import (
     AgentState,
     create_initial_state,
 )
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 from agent_foundation.middleware.manager import MiddlewareManager
 from agent_foundation.middleware.model_limit import (
     ModelLimitMiddleware,
