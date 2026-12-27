@@ -8,7 +8,7 @@ from agent_foundation.core.state import (
     create_initial_state,
 )
 from agent_foundation.factory import create_agent
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 from agent_foundation.middleware.subagent import SubagentSpec
 
 __all__ = [

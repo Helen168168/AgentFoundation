@@ -7,7 +7,7 @@ from agent_foundation.core.tool_executor import (
     ToolExecutor,
     ToolLike,
 )
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 from agent_foundation.middleware.context import ContextMiddleware
 from agent_foundation.middleware.logging import LoggingMiddleware
 from agent_foundation.middleware.model_limit import (

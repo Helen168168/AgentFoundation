@@ -1,5 +1,5 @@
 from agent_foundation.core.state import AgentState
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 
 
 class ModelLimitMiddleware(AgentMiddleware):

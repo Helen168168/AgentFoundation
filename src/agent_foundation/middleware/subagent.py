@@ -10,7 +10,7 @@ from agent_foundation.core.state import (
     create_initial_state,
 )
 from agent_foundation.core.tool_executor import ToolLike
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 
 if TYPE_CHECKING:
     from agent_foundation.core.runtime import AgentRuntime
@@ -39,22 +39,22 @@ class SubagentMiddleware(AgentMiddleware):
         )
 
         return f"""
-## 子 Agent 协作
+        ## 子 Agent 协作
 
-可用子 Agent：
+        可用子 Agent：
 
-{descriptions}
+        {descriptions}
 
-使用 task 工具委派专业任务。
+        使用 task 工具委派专业任务。
 
-要求：
-1. 根据任务职责选择合适的子 Agent。
-2. 提供完整、明确的任务描述。
-3. 子 Agent 拥有独立运行上下文。
-4. 收集子 Agent 执行结果。
-5. 不得将失败结果视为成功。
-6. 根据实际结果完成最终汇总。
-"""
+        要求：
+        1. 根据任务职责选择合适的子 Agent。
+        2. 提供完整、明确的任务描述。
+        3. 子 Agent 拥有独立运行上下文。
+        4. 收集子 Agent 执行结果。
+        5. 不得将失败结果视为成功。
+        6. 根据实际结果完成最终汇总。
+        """
 
     def get_tools(
         self,

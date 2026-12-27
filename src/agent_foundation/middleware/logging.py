@@ -4,7 +4,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
 
 from agent_foundation.core.state import AgentState
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 
 logger = logging.getLogger("agent_foundation")
 

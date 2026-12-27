@@ -11,7 +11,7 @@ from agent_foundation.core.state import (
     create_initial_state,
 )
 from agent_foundation.core.tool_executor import ToolExecutor
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 from agent_foundation.middleware.manager import MiddlewareManager
 from agent_foundation.models.model_adapter import ModelAdapter
 

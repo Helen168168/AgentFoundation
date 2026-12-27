@@ -12,7 +12,7 @@ from agent_foundation.infrastructure.context_store import (
 from agent_foundation.infrastructure.token_counter import (
     TokenCounter,
 )
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 
 
 class OffloadingMiddleware(AgentMiddleware):

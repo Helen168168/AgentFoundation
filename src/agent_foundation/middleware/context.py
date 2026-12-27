@@ -4,7 +4,7 @@ from agent_foundation.core.state import AgentState
 from agent_foundation.infrastructure.context_manager import (
     ContextManager,
 )
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 
 
 class ContextMiddleware(AgentMiddleware):

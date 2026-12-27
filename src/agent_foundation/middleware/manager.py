@@ -5,7 +5,7 @@ from langchain_core.messages.tool import ToolCall
 
 from agent_foundation.core.state import AgentState
 from agent_foundation.core.tool_executor import ToolLike
-from agent_foundation.middleware.base import AgentMiddleware
+from agent_foundation.middleware.base_interface import AgentMiddleware
 
 
 class MiddlewareManager:

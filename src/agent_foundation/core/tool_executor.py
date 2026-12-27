@@ -1,3 +1,4 @@
+import inspect
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -40,8 +41,6 @@ class ToolExecutor:
         tool: Callable[..., Any],
     ) -> BaseTool:
         """将普通 Python 函数转换为结构化工具。"""
-
-        import inspect
 
         if inspect.iscoroutinefunction(tool):
             return StructuredTool.from_function(
