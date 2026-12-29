@@ -2,15 +2,19 @@ import asyncio
 import logging
 from collections.abc import Sequence
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, SystemMessage
 
+from agent_foundation.core.exceptions import (
+    MaxModelCallsExceededError,
+)
 from agent_foundation.core.state import (
     AgentState,
     ExecutionResult,
     ExecutionStatus,
     create_initial_state,
 )
-from agent_foundation.core.tool_executor import ToolExecutor
+from agent_foundation.core.tool_executor import ToolExecutor, ToolLike
 from agent_foundation.middleware.base_interface import AgentMiddleware
 from agent_foundation.middleware.manager import MiddlewareManager
 from agent_foundation.models.model_adapter import ModelAdapter
@@ -21,8 +25,8 @@ logger = logging.getLogger("agent_foundation")
 class AgentRuntime:
     def __init__(
         self,
-        model_adapter: ModelAdapter,
-        tool_executor: ToolExecutor,
+        model: BaseChatModel,
+        tools: Sequence[ToolLike] = (),
         system_prompt: str = "",
         max_model_calls: int = 10,
         middlewares: Sequence[AgentMiddleware] = (),
@@ -31,9 +35,9 @@ class AgentRuntime:
         if max_model_calls <= 0:
             raise ValueError("最大模型调用次数必须大于 0")
 
-        self._model_adapter = model_adapter
+        self._model_adapter = ModelAdapter(model)
 
-        self._tool_executor = tool_executor
+        self.tools = tuple(tools)
 
         self._system_prompt = system_prompt
 
@@ -41,31 +45,31 @@ class AgentRuntime:
 
         self._middleware = MiddlewareManager(middlewares)
 
-    def invoke(self, messages: list[BaseMessage]) -> ExecutionResult:
-        """Run the agent synchronously with an isolated message history."""
+    def invoke(
+        self,
+        messages: list[BaseMessage],
+    ) -> ExecutionResult:
 
-        state = asyncio.run(self.ainvoke(create_initial_state(messages)))
-        reached_limit = (
-            state["status"] == "failed"
-            and state["iteration"] >= self._max_model_calls
-            and state["error"] == "超过最大模型调用次数"
+        try:
+            state = asyncio.run(self.ainvoke(create_initial_state(messages)))
+
+        except MaxModelCallsExceededError:
+            return ExecutionResult(
+                messages=messages,
+                model_calls=self._max_model_calls,
+                status=ExecutionStatus.MAX_MODEL_CALLS_EXCEEDED,
+                error="超过最大模型调用次数",
+            )
+
+        status = (
+            ExecutionStatus.COMPLETED if state["status"] == "completed" else ExecutionStatus.FAILED
         )
-
-        if state["status"] == "completed":
-            status = ExecutionStatus.COMPLETED
-            error = None
-        elif reached_limit:
-            status = ExecutionStatus.MAX_MODEL_CALLS_EXCEEDED
-            error = f"Reached maximum model calls ({self._max_model_calls})"
-        else:
-            status = ExecutionStatus.FAILED
-            error = state["error"]
 
         return ExecutionResult(
             messages=state["messages"],
             model_calls=state["iteration"],
             status=status,
-            error=error,
+            error=state["error"],
         )
 
     async def ainvoke(
@@ -78,10 +82,13 @@ class AgentRuntime:
 
         state["status"] = "running"
 
+        # Runtime 内部维护真实调用次数
+        model_calls = 0
+
         try:
             # 1. 收集业务工具及中间件工具
             tools = [
-                *self._tool_executor.get_tools(),
+                *self._tools,
                 *self._middleware.collect_tools(state),
             ]
 
@@ -97,8 +104,8 @@ class AgentRuntime:
             # 5. Agent Loop
             while True:
                 # Runtime 保留硬性终止保护。
-                if state["iteration"] >= self._max_model_calls:
-                    raise RuntimeError("超过最大模型调用次数")
+                if model_calls >= self._max_model_calls:
+                    raise MaxModelCallsExceededError("超过最大模型调用次数")
 
                 # 6. 模型调用前
                 await self._middleware.before_model(state)
@@ -113,7 +120,9 @@ class AgentRuntime:
                         ),
                     )
 
-                state["iteration"] += 1
+                model_calls += 1
+
+                state["iteration"] = model_calls
 
                 # 7. 调用模型
                 result = await self._model_adapter.ainvoke(

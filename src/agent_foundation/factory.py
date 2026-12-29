@@ -4,24 +4,22 @@ from langchain_core.language_models import BaseChatModel
 
 from agent_foundation.core.runtime import AgentRuntime
 from agent_foundation.core.tool_executor import (
-    ToolExecutor,
     ToolLike,
 )
 from agent_foundation.middleware.base_interface import AgentMiddleware
 from agent_foundation.middleware.context import ContextMiddleware
+from agent_foundation.middleware.context_offloading import (
+    ContextOffloadingMiddleware,
+)
 from agent_foundation.middleware.logging import LoggingMiddleware
 from agent_foundation.middleware.model_limit import (
     ModelLimitMiddleware,
-)
-from agent_foundation.middleware.offloading import (
-    OffloadingMiddleware,
 )
 from agent_foundation.middleware.planning import PlanningMiddleware
 from agent_foundation.middleware.subagent import (
     SubagentMiddleware,
     SubagentSpec,
 )
-from agent_foundation.models.model_adapter import ModelAdapter
 
 
 def create_agent(
@@ -67,7 +65,7 @@ def create_agent(
 
     if enable_offloading:
         agent_middlewares.append(
-            OffloadingMiddleware(
+            ContextOffloadingMiddleware(
                 max_tool_tokens=max_tool_tokens,
             )
         )
@@ -75,8 +73,8 @@ def create_agent(
     agent_middlewares.extend(middlewares)
 
     return AgentRuntime(
-        model_adapter=ModelAdapter(model),
-        tool_executor=ToolExecutor(tools),
+        model=model,
+        tools=tools,
         system_prompt=system_prompt,
         max_model_calls=max_model_calls,
         middlewares=agent_middlewares,

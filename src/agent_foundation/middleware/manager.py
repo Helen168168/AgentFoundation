@@ -1,11 +1,14 @@
+import logging
 from collections.abc import Sequence
 
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import ToolMessage
 from langchain_core.messages.tool import ToolCall
 
 from agent_foundation.core.state import AgentState
 from agent_foundation.core.tool_executor import ToolLike
 from agent_foundation.middleware.base_interface import AgentMiddleware
+
+logger = logging.getLogger("agent_foundation")
 
 
 class MiddlewareManager:
@@ -17,6 +20,7 @@ class MiddlewareManager:
     ) -> None:
 
         self._middlewares = tuple(middlewares)
+        self._initialized_middlewares: list[AgentMiddleware] = []
 
     def collect_tools(
         self,
@@ -26,7 +30,14 @@ class MiddlewareManager:
         tools: list[ToolLike] = []
 
         for middleware in self._middlewares:
-            tools.extend(middleware.get_tools(state))
+            try:
+                tools.extend(middleware.get_tools(state))
+
+            except Exception:
+                logger.exception(
+                    "Middleware 工具收集失败：%s",
+                    type(middleware).__name__,
+                )
 
         return tools
 
@@ -38,11 +49,15 @@ class MiddlewareManager:
         prompts = [base_prompt]
 
         for middleware in self._middlewares:
-            prompt = middleware.get_system_prompt()
-
-            if prompt:
-                prompts.append(prompt)
-
+            try:
+                prompt = middleware.get_system_prompt()
+                if prompt:
+                    prompts.append(prompt)
+            except Exception:
+                logger.exception(
+                    "Middleware 提示词收集失败：%s",
+                    type(middleware).__name__,
+                )
         return "\n\n".join(prompt for prompt in prompts if prompt)
 
     async def before_agent(
@@ -53,30 +68,37 @@ class MiddlewareManager:
         for middleware in self._middlewares:
             await middleware.before_agent(state)
 
-    async def after_agent(
-        self,
-        state: AgentState,
-    ) -> None:
-
-        for middleware in reversed(self._middlewares):
-            await middleware.after_agent(state)
-
     async def before_model(
         self,
         state: AgentState,
     ) -> None:
-
+        self._initialized_middlewares.clear()
         for middleware in self._middlewares:
             await middleware.before_model(state)
+            self._initialized_middlewares.append(middleware)
 
-    async def after_model(
+    async def after_agent(
         self,
         state: AgentState,
-        result: AIMessage,
-    ) -> None:
+    ) -> list[Exception]:
 
-        for middleware in reversed(self._middlewares):
-            await middleware.after_model(state, result)
+        errors: list[Exception] = []
+
+        for middleware in reversed(self._initialized_middlewares):
+            try:
+                await middleware.after_agent(state)
+
+            except Exception as exc:
+                errors.append(exc)
+
+                logger.exception(
+                    "Middleware 清理失败：%s",
+                    type(middleware).__name__,
+                )
+
+        self._initialized_middlewares.clear()
+
+        return errors
 
     async def before_tool(
         self,
