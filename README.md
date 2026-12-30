@@ -1,5 +1,27 @@
 # AgentFoundation
 
+## Model context and LangSmith
+
+Every model call checks the system prompt, full conversation and tool definitions.
+Set `max_context_tokens` to the model window and reserve `max_output_tokens` for
+the response. An optional `max_input_tokens` further caps input. If the estimate
+exceeds the budget, both `invoke` and `ainvoke` raise `ContextBudgetError` before
+calling the model. User messages and conversation history remain unchanged.
+
+Use `TokenCounter.estimate_input(messages, tools)` for approximate input size.
+The runtime reserves output space separately. Provider templates and media may
+change the actual size. The former `estimate`, `extract_usage`, `aggregate`,
+`TokenUsage` and state `usage` field have been removed. Original AI messages
+retain provider metadata. Use LangSmith for cross-call totals and costs.
+
+Export the settings in `.env.example` before constructing models (the runtime
+does not load files). Review [privacy and Gateway policies](docs/architecture/core-runtime.md#langsmith)
+before enabling tracing or routing. These switches are independent.
+
+`create_agent` and `StorageMiddleware` accept a keyword-only `tokenizer`.
+Both retain the previous `cl100k_base` budget estimate when omitted. Inject the
+target model's tokenizer when its encoding differs.
+
 ## Core runtime
 
 `create_agent` accepts an externally constructed chat model plus synchronous or asynchronous

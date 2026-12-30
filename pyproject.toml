@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "langchain-core>=1.9.6",
     "langchain-openai>=1.8.11",
+    "langsmith>=0.18.2",
     "python-dotenv>=1.2.4",
     "tiktoken>=0.14.0",
 ]

@@ -7,19 +7,17 @@ from agent_foundation.core.tool_executor import (
     ToolLike,
 )
 from agent_foundation.middleware.base_interface import AgentMiddleware
-from agent_foundation.middleware.context import ContextMiddleware
-from agent_foundation.middleware.context_offloading import (
-    ContextOffloadingMiddleware,
-)
 from agent_foundation.middleware.logging import LoggingMiddleware
 from agent_foundation.middleware.model_limit import (
     ModelLimitMiddleware,
 )
 from agent_foundation.middleware.planning import PlanningMiddleware
+from agent_foundation.middleware.storage import StorageMiddleware
 from agent_foundation.middleware.subagent import (
     SubagentMiddleware,
     SubagentSpec,
 )
+from agent_foundation.models.token_counter import Tokenizer
 
 
 def create_agent(
@@ -31,9 +29,11 @@ def create_agent(
     subagents: Mapping[str, SubagentSpec] | None = None,
     enable_logging: bool = False,
     enable_planning: bool = False,
-    enable_context: bool = False,
     enable_offloading: bool = False,
+    max_input_tokens: int | None = None,
     max_context_tokens: int = 16000,
+    max_output_tokens: int = 0,
+    tokenizer: Tokenizer | None = None,
     max_tool_tokens: int = 4000,
     middlewares: Sequence[AgentMiddleware] = (),
 ) -> AgentRuntime:
@@ -55,18 +55,11 @@ def create_agent(
     if subagents:
         agent_middlewares.append(SubagentMiddleware(subagents))
 
-    if enable_context:
-        agent_middlewares.append(
-            ContextMiddleware(
-                model=model,
-                max_tokens=max_context_tokens,
-            )
-        )
-
     if enable_offloading:
         agent_middlewares.append(
-            ContextOffloadingMiddleware(
+            StorageMiddleware(
                 max_tool_tokens=max_tool_tokens,
+                tokenizer=tokenizer,
             )
         )
 
@@ -78,4 +71,8 @@ def create_agent(
         system_prompt=system_prompt,
         max_model_calls=max_model_calls,
         middlewares=agent_middlewares,
+        max_input_tokens=max_input_tokens,
+        max_context_tokens=max_context_tokens,
+        max_output_tokens=max_output_tokens,
+        tokenizer=tokenizer,
     )

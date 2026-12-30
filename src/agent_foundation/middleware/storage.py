@@ -14,8 +14,8 @@ from langchain_core.messages.tool import ToolCall
 
 from agent_foundation.core.state import AgentState
 from agent_foundation.core.tool_executor import ToolLike
-from agent_foundation.infrastructure.token_counter import TokenCounter
 from agent_foundation.middleware.base_interface import AgentMiddleware
+from agent_foundation.models.token_counter import Tokenizer, _input_counter
 
 logger = logging.getLogger("agent_foundation")
 
@@ -172,13 +172,15 @@ class _ContextFileStore:
         return failures
 
 
-class ContextOffloadingMiddleware(AgentMiddleware):
+class StorageMiddleware(AgentMiddleware):
     """Agent 上下文卸载中间件。"""
 
     def __init__(
         self,
         max_tool_tokens: int = 4000,
         storage_root: str | Path = ".agent_context",
+        *,
+        tokenizer: Tokenizer | None = None,
     ) -> None:
 
         if max_tool_tokens <= 0:
@@ -190,12 +192,12 @@ class ContextOffloadingMiddleware(AgentMiddleware):
             root=storage_root,
         )
 
-        self._counter = TokenCounter()
+        self._counter = _input_counter(tokenizer)
 
     @staticmethod
     def _get_offloading_state(
         state: AgentState,
-    ) -> dict:
+    ) -> dict[str, object]:
         """获取当前 Agent 执行的卸载状态。"""
 
         extensions = state.get("extensions")
@@ -306,20 +308,7 @@ class ContextOffloadingMiddleware(AgentMiddleware):
         if tokens <= self._max_tool_tokens:
             return result
 
-        offloading_state = self._get_offloading_state(state)
-
-        files = offloading_state.get("files")
-
-        if not isinstance(files, list):
-            raise RuntimeError("Offloading 文件记录无效")
-
-        file_id = await asyncio.to_thread(
-            self._store.save,
-            content,
-        )
-
-        # 文件创建成功后立即记录。
-        files.append(file_id)
+        file_id = await self.archive(state, content)
 
         reference = {
             "offloaded": True,
@@ -380,3 +369,21 @@ class ContextOffloadingMiddleware(AgentMiddleware):
                 "Offloading 文件回收失败，失败数量：%d",
                 len(failures),
             )
+
+    async def archive(self, state: AgentState, content: str) -> str:
+        offloading_state = self._get_offloading_state(state)
+
+        files = offloading_state.get("files")
+
+        if not isinstance(files, list):
+            raise RuntimeError("Offloading 文件记录无效")
+
+        file_id = await asyncio.to_thread(
+            self._store.save,
+            content,
+        )
+
+        # 文件创建成功后立即记录。
+        files.append(file_id)
+
+        return file_id

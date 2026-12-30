@@ -3,9 +3,10 @@ import logging
 from collections.abc import Sequence
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage, SystemMessage
+from langchain_core.messages import BaseMessage
 
 from agent_foundation.core.exceptions import (
+    ContextBudgetError,
     MaxModelCallsExceededError,
 )
 from agent_foundation.core.state import (
@@ -18,11 +19,18 @@ from agent_foundation.core.tool_executor import ToolExecutor, ToolLike
 from agent_foundation.middleware.base_interface import AgentMiddleware
 from agent_foundation.middleware.manager import MiddlewareManager
 from agent_foundation.models.model_adapter import ModelAdapter
+from agent_foundation.models.token_counter import (
+    InputTokenBudget,
+    Tokenizer,
+    execution_trace,
+)
 
 logger = logging.getLogger("agent_foundation")
 
 
 class AgentRuntime:
+    """Agent 核心运行时，统一调度模型、工具和中间件。"""
+
     def __init__(
         self,
         model: BaseChatModel,
@@ -30,35 +38,43 @@ class AgentRuntime:
         system_prompt: str = "",
         max_model_calls: int = 10,
         middlewares: Sequence[AgentMiddleware] = (),
+        *,
+        max_input_tokens: int | None = None,
+        max_context_tokens: int = 16000,
+        max_output_tokens: int = 0,
+        tokenizer: Tokenizer | None = None,
     ) -> None:
-
         if max_model_calls <= 0:
             raise ValueError("最大模型调用次数必须大于 0")
 
         self._model_adapter = ModelAdapter(model)
-
         self.tools = tuple(tools)
-
         self._system_prompt = system_prompt
-
         self._max_model_calls = max_model_calls
+        self._middlewares = tuple(middlewares)
 
-        self._middleware = MiddlewareManager(middlewares)
+        # 初始化模型输入预算
+        self._input_budget = InputTokenBudget(
+            max_context_tokens=max_context_tokens,
+            max_output_tokens=max_output_tokens,
+            max_input_tokens=max_input_tokens,
+            tokenizer=tokenizer,
+        )
 
     def invoke(
         self,
         messages: list[BaseMessage],
     ) -> ExecutionResult:
+        """同步执行 Agent。"""
 
-        try:
-            state = asyncio.run(self.ainvoke(create_initial_state(messages)))
+        state = asyncio.run(self.ainvoke(messages))
 
-        except MaxModelCallsExceededError:
+        if state["extensions"].get("max_model_calls_exceeded"):
             return ExecutionResult(
-                messages=messages,
-                model_calls=self._max_model_calls,
+                messages=state["messages"],
+                model_calls=state["iteration"],
                 status=ExecutionStatus.MAX_MODEL_CALLS_EXCEEDED,
-                error="超过最大模型调用次数",
+                error=f"Reached maximum model calls ({self._max_model_calls})",
             )
 
         status = (
@@ -74,122 +90,129 @@ class AgentRuntime:
 
     async def ainvoke(
         self,
-        state: AgentState,
+        state: AgentState | list[BaseMessage],
     ) -> AgentState:
+        """异步执行 Agent，统一管理完整执行生命周期。"""
 
-        # 每次执行创建独立状态。
-        state = create_initial_state(state["messages"])
+        # 每次执行创建独立状态，保证并发隔离
+        messages = state if isinstance(state, list) else state["messages"]
+        state = create_initial_state(messages)
 
-        state["status"] = "running"
+        # 每次执行使用独立的中间件管理器
+        middleware = MiddlewareManager(self._middlewares)
 
-        # Runtime 内部维护真实调用次数
+        # Runtime 内部维护真实模型调用次数
         model_calls = 0
 
-        try:
-            # 1. 收集业务工具及中间件工具
-            tools = [
-                *self._tools,
-                *self._middleware.collect_tools(state),
-            ]
+        with execution_trace(state):
+            state["status"] = "running"
 
-            # 每次执行使用独立工具注册表。
-            executor = ToolExecutor(tools)
-
-            # 3. 组装系统提示词
-            system_prompt = self._middleware.build_system_prompt(self._system_prompt)
-
-            # 4. Agent 执行前钩子
-            await self._middleware.before_agent(state)
-
-            # 5. Agent Loop
-            while True:
-                # Runtime 保留硬性终止保护。
-                if model_calls >= self._max_model_calls:
-                    raise MaxModelCallsExceededError("超过最大模型调用次数")
-
-                # 6. 模型调用前
-                await self._middleware.before_model(state)
-
-                messages = list(state["messages"])
-
-                if system_prompt:
-                    messages.insert(
-                        0,
-                        SystemMessage(
-                            content=system_prompt,
-                        ),
-                    )
-
-                model_calls += 1
-
-                state["iteration"] = model_calls
-
-                # 7. 调用模型
-                result = await self._model_adapter.ainvoke(
-                    messages=messages,
-                    tools=executor.get_tools(),
-                )
-
-                state["messages"].append(result)
-
-                # 8. 模型调用后
-                await self._middleware.after_model(
-                    state,
-                    result,
-                )
-
-                if result.invalid_tool_calls:
-                    raise RuntimeError("模型返回了无效的工具调用")
-
-                # 9. 判断终止条件
-                if not result.tool_calls:
-                    state["status"] = "completed"
-
-                    break
-
-                # 10. 执行工具
-                for tool_call in result.tool_calls:
-                    await self._middleware.before_tool(
-                        state,
-                        tool_call,
-                    )
-
-                    tool_result = await executor.execute(tool_call)
-
-                    # 11. 转换工具结果
-                    tool_result = await self._middleware.transform_tool_result(
-                        state,
-                        tool_call,
-                        tool_result,
-                    )
-
-                    # 12. 更新消息历史
-                    state["messages"].append(tool_result)
-
-                    await self._middleware.after_tool(
-                        state,
-                        tool_call,
-                        tool_result,
-                    )
-
-        except Exception as exc:
-            state["status"] = "failed"
-
-            state["error"] = str(exc)
-
-        finally:
-            # 13. Agent 执行结束
             try:
-                await self._middleware.after_agent(state)
+                # 1. 收集业务工具及中间件工具
+                tools = [
+                    *self.tools,
+                    *middleware.collect_tools(state),
+                ]
+
+                # 2. 初始化工具执行器
+                executor = ToolExecutor(tools)
+                model_tools = executor.get_tools()
+
+                # 3. 组装系统提示词
+                system_prompt = middleware.build_system_prompt(self._system_prompt)
+
+                # 4. Agent 执行前钩子
+                await middleware.before_agent(state)
+
+                # 5. Agent Loop
+                while True:
+                    # 最大模型调用次数保护
+                    if model_calls >= self._max_model_calls:
+                        raise MaxModelCallsExceededError("超过最大模型调用次数")
+
+                    # 6. 模型调用前钩子
+                    await middleware.before_model(state)
+
+                    # 7. 准备模型输入，检查完整输入预算
+                    model_messages = self._input_budget.prepare_input(
+                        state,
+                        system_prompt,
+                        model_tools,
+                    )
+
+                    # 8. 更新模型调用次数
+                    model_calls += 1
+                    state["iteration"] = model_calls
+
+                    # 9. 调用模型
+                    result = await self._model_adapter.ainvoke(
+                        messages=model_messages,
+                        tools=model_tools,
+                    )
+
+                    state["messages"].append(result)
+
+                    # 10. 模型调用后钩子
+                    await middleware.after_model(state, result)
+
+                    # 检查无效工具调用
+                    if result.invalid_tool_calls:
+                        raise RuntimeError("模型返回了无效的工具调用")
+
+                    # 11. 判断终止条件
+                    if not result.tool_calls:
+                        state["status"] = "completed"
+                        break
+
+                    # 12. 执行工具
+                    for tool_call in result.tool_calls:
+                        await middleware.before_tool(state, tool_call)
+
+                        tool_result = await executor.execute(tool_call)
+
+                        # 13. 转换工具结果
+                        tool_result = await middleware.transform_tool_result(
+                            state,
+                            tool_call,
+                            tool_result,
+                        )
+
+                        # 14. 更新消息历史
+                        state["messages"].append(tool_result)
+
+                        await middleware.after_tool(
+                            state,
+                            tool_call,
+                            tool_result,
+                        )
 
             except Exception as exc:
-                logger.error(
-                    "Agent 结束钩子执行失败：%s",
-                    type(exc).__name__,
-                )
+                state["status"] = "failed"
+                state["error"] = str(exc)
 
-                if state["status"] != "failed":
-                    state["status"] = "failed"
-                    state["error"] = str(exc)
+                if isinstance(exc, MaxModelCallsExceededError):
+                    state["extensions"]["max_model_calls_exceeded"] = True
+
+                if isinstance(exc, ContextBudgetError):
+                    raise
+
+            finally:
+                # 15. Agent 执行结束及资源清理
+                try:
+                    errors = await middleware.after_agent(state)
+
+                    if errors and state["status"] != "failed":
+                        state["status"] = "failed"
+                        state["error"] = "Agent 中间件清理失败"
+
+                except Exception as exc:
+                    logger.error(
+                        "Agent 结束钩子执行失败：%s",
+                        type(exc).__name__,
+                    )
+
+                    if state["status"] != "failed":
+                        state["status"] = "failed"
+                        state["error"] = str(exc)
 
         return state

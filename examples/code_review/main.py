@@ -44,7 +44,6 @@ async def main() -> None:
         subagents=subagents,
         enable_logging=True,
         enable_planning=True,
-        enable_context=True,
         enable_offloading=True,
         max_model_calls=30,
         max_context_tokens=16000,

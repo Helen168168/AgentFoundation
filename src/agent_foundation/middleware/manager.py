@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Sequence
 
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
 
 from agent_foundation.core.state import AgentState
@@ -67,15 +67,18 @@ class MiddlewareManager:
 
         for middleware in self._middlewares:
             await middleware.before_agent(state)
+            self._initialized_middlewares.append(middleware)
 
     async def before_model(
         self,
         state: AgentState,
     ) -> None:
-        self._initialized_middlewares.clear()
         for middleware in self._middlewares:
             await middleware.before_model(state)
-            self._initialized_middlewares.append(middleware)
+
+    async def after_model(self, state: AgentState, result: AIMessage) -> None:
+        for middleware in reversed(self._middlewares):
+            await middleware.after_model(state, result)
 
     async def after_agent(
         self,

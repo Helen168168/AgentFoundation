@@ -48,18 +48,16 @@ class AgentState(TypedDict):
     iteration: int
     status: AgentStatus
     error: str | None
-
     extensions: dict[str, object]
 
 
 def create_initial_state(
     messages: list[BaseMessage],
 ) -> AgentState:
-
     return {
         "messages": [message.model_copy(deep=True) for message in messages],
-        "iteration": 0,
-        "status": "pending",
-        "error": None,
         "extensions": {},
+        "iteration": 0,
+        "error": None,
+        "status": "pending",
     }

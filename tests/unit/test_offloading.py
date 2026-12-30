@@ -6,12 +6,7 @@ from langchain_core.messages import ToolMessage
 
 from agent_foundation.core.state import create_initial_state
 from agent_foundation.core.tool_executor import ToolExecutor
-from agent_foundation.infrastructure.context_store import (
-    ContextStore,
-)
-from agent_foundation.middleware.offloading import (
-    OffloadingMiddleware,
-)
+from agent_foundation.middleware.storage import StorageMiddleware
 
 
 @pytest.mark.asyncio
@@ -19,9 +14,9 @@ async def test_offloading(
     tmp_path: Path,
 ) -> None:
 
-    middleware = OffloadingMiddleware(
+    middleware = StorageMiddleware(
         max_tool_tokens=10,
-        store=ContextStore(tmp_path),
+        storage_root=tmp_path,
     )
 
     state = create_initial_state([])
@@ -30,6 +25,7 @@ async def test_offloading(
 
     assert state["extensions"] == {}
 
+    await middleware.before_agent(state)
     result = await middleware.transform_tool_result(
         state,
         {

@@ -2,16 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from agent_foundation.infrastructure.context_store import (
-    ContextStore,
-)
+from agent_foundation.middleware.storage import _ContextFileStore
 
 
 def test_context_store(
     tmp_path: Path,
 ) -> None:
 
-    store = ContextStore(tmp_path)
+    store = _ContextFileStore(tmp_path)
 
     file_id = store.save("abcdefghij")
 
@@ -38,7 +36,7 @@ def test_invalid_file_id(
     tmp_path: Path,
 ) -> None:
 
-    store = ContextStore(tmp_path)
+    store = _ContextFileStore(tmp_path)
 
     with pytest.raises(ValueError):
         store.read("../secret")

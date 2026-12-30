@@ -4,3 +4,7 @@ class AgentError(Exception):
 
 class MaxModelCallsExceededError(AgentError):
     """模型调用次数超限。"""
+
+
+class ContextBudgetError(AgentError):
+    """Unable to prepare a safe model input within budget."""
