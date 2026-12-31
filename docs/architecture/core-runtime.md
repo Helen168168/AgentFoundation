@@ -58,6 +58,8 @@ Factory 不参与具体任务执行及业务逻辑处理。
 
 Runtime 的 `invoke()` 和 `abatch()` 共用 `ainvoke()` 的异步核心执行流程。
 
+`system_prompt` 接受原样保留的字符串或 LangChain 的 `ChatPromptTemplate`。三个入口都可通过 `prompt_variables` 传入可信配置，同一批任务共享这组变量。用户输入应保留在 `HumanMessage` 中。每次执行在 `before_agent` 前渲染一次模板，仅允许文本系统消息。中间件提示词按原顺序追加，不做变量替换。合并结果参与每轮完整输入预算检查，不写入消息历史。缺少变量或消息类型不合法时，执行返回失败状态。
+
 `abatch()` 通过 LangChain 的 `RunnableLambda.abatch` 按输入顺序返回结果。`max_concurrency` 限制同时执行的任务数，默认不额外限制。每项独立创建执行状态、中间件管理器及追踪记录。工具和中间件实例可以共享，任务数据应保存在执行状态中。已处理的错误仍返回失败状态。未处理的异常默认向外传播，其他任务可能继续执行。开启 `return_exceptions` 后，异常保留在对应的结果位置。
 
 Token 计算、容量检查、文件存储、模型协议适配及追踪实现应封装在各自模块中，避免 Runtime 承担过多具体实现。

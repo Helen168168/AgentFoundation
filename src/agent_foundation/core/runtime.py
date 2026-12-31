@@ -1,9 +1,10 @@
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
 
 from agent_foundation.core.exceptions import (
@@ -36,7 +37,7 @@ class AgentRuntime:
         self,
         model: BaseChatModel,
         tools: Sequence[ToolLike] = (),
-        system_prompt: str = "",
+        system_prompt: str | ChatPromptTemplate = "",
         max_model_calls: int = 10,
         middlewares: Sequence[AgentMiddleware] = (),
         *,
@@ -71,10 +72,12 @@ class AgentRuntime:
     def invoke(
         self,
         messages: list[BaseMessage],
+        *,
+        prompt_variables: Mapping[str, object] | None = None,
     ) -> ExecutionResult:
         """同步执行 Agent。"""
 
-        state = asyncio.run(self.ainvoke(messages))
+        state = asyncio.run(self.ainvoke(messages, prompt_variables=prompt_variables))
 
         if state["extensions"].get("max_model_calls_exceeded"):
             return ExecutionResult(
@@ -101,6 +104,7 @@ class AgentRuntime:
         *,
         max_concurrency: int | None = None,
         return_exceptions: bool = False,
+        prompt_variables: Mapping[str, object] | None = None,
     ) -> list[AgentState | Exception]:
         """按输入顺序返回独立任务的状态，可选收集 ainvoke 抛出的异常。"""
         if max_concurrency is not None and max_concurrency <= 0:
@@ -113,11 +117,14 @@ class AgentRuntime:
             list(inputs),
             config={"max_concurrency": max_concurrency},
             return_exceptions=return_exceptions,
+            prompt_variables=prompt_variables,
         )
 
     async def ainvoke(
         self,
         state: AgentState | list[BaseMessage],
+        *,
+        prompt_variables: Mapping[str, object] | None = None,
     ) -> AgentState:
         """异步执行 Agent，统一管理完整执行生命周期。"""
 
@@ -147,7 +154,9 @@ class AgentRuntime:
                 runnable = None
 
                 # 3. 组装系统提示词
-                system_prompt = middleware.build_system_prompt(self._system_prompt)
+                system_prompt = middleware.build_system_prompt(
+                    self._system_prompt, prompt_variables
+                )
 
                 # 4. Agent 执行前钩子
                 await middleware.before_agent(state)

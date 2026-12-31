@@ -1,8 +1,9 @@
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
+from langchain_core.prompts import ChatPromptTemplate
 
 from agent_foundation.core.state import AgentState
 from agent_foundation.core.tool_executor import ToolLike
@@ -43,10 +44,18 @@ class MiddlewareManager:
 
     def build_system_prompt(
         self,
-        base_prompt: str,
+        base_prompt: str | ChatPromptTemplate,
+        variables: Mapping[str, object] | None = None,
     ) -> str:
-
-        prompts = [base_prompt]
+        """仅用显式传入的可信变量渲染系统模板，普通字符串保持原样。"""
+        prompts: list[str] = []
+        if isinstance(base_prompt, ChatPromptTemplate):
+            for message in base_prompt.format_messages(**(variables or {})):
+                if not isinstance(message, SystemMessage) or not isinstance(message.content, str):
+                    raise ValueError("系统模板仅允许文本 SystemMessage")
+                prompts.append(message.content)
+        else:
+            prompts.append(base_prompt)
 
         for middleware in self._middlewares:
             try:

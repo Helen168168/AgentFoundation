@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 
 from langchain_core.language_models import BaseChatModel
+from langchain_core.prompts import ChatPromptTemplate
 
 from agent_foundation.core.runtime import AgentRuntime
 from agent_foundation.core.tool_executor import (
@@ -23,7 +24,7 @@ from agent_foundation.models.token_counter import Tokenizer
 def create_agent(
     model: BaseChatModel,
     tools: Sequence[ToolLike] = (),
-    system_prompt: str = "",
+    system_prompt: str | ChatPromptTemplate = "",
     max_model_calls: int = 10,
     *,
     fallback_models: Sequence[BaseChatModel] = (),

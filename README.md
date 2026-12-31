@@ -1,5 +1,28 @@
 # AgentFoundation
 
+## System prompt templates
+
+Plain strings keep literal braces. For dynamic instructions, use a trusted
+`ChatPromptTemplate` containing only text system messages.
+
+```python
+from agent_foundation import create_agent
+from langchain_core.messages import HumanMessage
+from langchain_core.prompts import ChatPromptTemplate
+
+prompt = ChatPromptTemplate.from_messages([("system", "Review {language} code.")])
+agent = create_agent(model, system_prompt=prompt)
+result = agent.invoke(
+    [HumanMessage(content="Check the API changes.")],
+    prompt_variables={"language": "Python"},
+)
+```
+
+Use trusted configuration for `prompt_variables`. Keep user input in
+`HumanMessage`. The same keyword works with `ainvoke` and `abatch`. All tasks
+in one batch share the supplied variables. Each execution renders once and
+includes middleware instructions in the input budget.
+
 ## Batch execution
 
 Inside an async function, pass one message list or initial state per task.
