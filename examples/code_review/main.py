@@ -7,6 +7,7 @@ from examples.code_review.config import (
     create_model,
     create_rate_limiter,
 )
+from examples.code_review.prompts import SUPERVISOR_PROMPT
 from examples.code_review.subagents import create_subagents
 from langchain_core.messages import HumanMessage
 
@@ -39,23 +40,7 @@ async def main() -> None:
         model=model,
         fallback_models=fallback_models,
         fallback_exceptions=FALLBACK_EXCEPTIONS,
-        system_prompt="""
-你是代码审查任务负责人。
-
-职责：
-
-1. 创建完整的审查任务计划。
-2. 委派前端架构审查。
-3. 委派后端架构审查。
-4. 委派前端安全审查。
-5. 委派后端安全审查。
-6. 收集各子 Agent 的执行结果。
-7. 汇总审查问题及执行状态。
-
-不得编造子 Agent 的执行结果。
-未完成的任务必须明确说明。
-使用简体中文输出。
-""",
+        system_prompt=SUPERVISOR_PROMPT,
         subagents=subagents,
         enable_logging=True,
         enable_planning=True,

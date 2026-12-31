@@ -1,6 +1,12 @@
 from collections.abc import Sequence
 
 from examples.code_review.config import FALLBACK_EXCEPTIONS
+from examples.code_review.prompts import (
+    BACKEND_ARCHITECTURE_PROMPT,
+    BACKEND_SECURITY_PROMPT,
+    FRONTEND_ARCHITECTURE_PROMPT,
+    FRONTEND_SECURITY_PROMPT,
+)
 from examples.code_review.tools import (
     get_backend_diff,
     get_backend_rules,
@@ -22,13 +28,6 @@ def create_subagents(
     fallback_models: Sequence[BaseChatModel] = (),
 ) -> dict[str, SubagentSpec]:
 
-    common_prompt = """
-必须通过工具获取代码及规则。
-仅输出具有明确证据的问题。
-证据不足时标记为需要人工验证。
-使用简体中文输出。
-"""
-
     return {
         "frontend_reviewer": SubagentSpec(
             description="负责前端代码架构审查",
@@ -40,7 +39,7 @@ def create_subagents(
                     get_frontend_diff,
                     get_frontend_rules,
                 ],
-                system_prompt=("你是前端架构审查专家。\n" + common_prompt),
+                system_prompt=FRONTEND_ARCHITECTURE_PROMPT,
                 enable_logging=True,
                 enable_offloading=True,
             ),
@@ -55,7 +54,7 @@ def create_subagents(
                     get_backend_diff,
                     get_backend_rules,
                 ],
-                system_prompt=("你是后端架构审查专家。\n" + common_prompt),
+                system_prompt=BACKEND_ARCHITECTURE_PROMPT,
                 enable_logging=True,
                 enable_offloading=True,
             ),
@@ -70,7 +69,7 @@ def create_subagents(
                     get_frontend_diff,
                     get_security_rules,
                 ],
-                system_prompt=("你是前端安全审查专家。\n" + common_prompt),
+                system_prompt=FRONTEND_SECURITY_PROMPT,
                 enable_logging=True,
                 enable_offloading=True,
             ),
@@ -85,7 +84,7 @@ def create_subagents(
                     get_backend_diff,
                     get_security_rules,
                 ],
-                system_prompt=("你是后端安全审查专家。\n" + common_prompt),
+                system_prompt=BACKEND_SECURITY_PROMPT,
                 enable_logging=True,
                 enable_offloading=True,
             ),

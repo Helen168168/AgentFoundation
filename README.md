@@ -97,6 +97,12 @@ result = agent.invoke(messages)
 See [`docs/architecture/core-runtime.md`](docs/architecture/core-runtime.md) for the module design
 and execution flow, and [`examples/code_review/`](examples/code_review/) for a minimal example.
 
+The [review prompts](examples/code_review/prompts/) share evidence and language rules.
+Architecture and security templates bind each reviewer's role and scope with `partial()`.
+The supervisor defaults to frontend and backend code. To narrow its scope, pass trusted
+configuration such as `prompt_variables={"review_scope": "订单模块"}` to `ainvoke`.
+Keep the task in a `HumanMessage` and retrieve diffs through the reviewer tools.
+
 AgentFoundation 是一套模块化、可扩展、可复用的通用 Agent 基础架构。项目当前处于工程基础设施阶段，通用框架与具体业务逻辑保持分离。
 
 ## 环境要求
