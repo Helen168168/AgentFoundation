@@ -35,7 +35,8 @@ def gateway(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("gateway")
-async def test_execution_traces() -> None:
+@pytest.mark.parametrize("batch", [False, True])
+async def test_execution_traces(batch: bool) -> None:
     barrier = asyncio.Barrier(2)
 
     async def respond(request: httpx.Request) -> httpx.Response:
@@ -83,7 +84,13 @@ async def test_execution_traces() -> None:
             patch.object(Client, "update_run") as update,
             tracing_context(enabled=True, client=Client(auto_batch_tracing=False)),
         ):
-            states = await asyncio.wait_for(asyncio.gather(run("one"), run("two")), timeout=10)
+            if batch:
+                states = await asyncio.wait_for(
+                    agent.abatch([[HumanMessage(content=value)] for value in ("one", "two")]),
+                    timeout=10,
+                )
+            else:
+                states = await asyncio.wait_for(asyncio.gather(run("one"), run("two")), timeout=10)
         assert [s["status"] for s in states] == ["completed", "completed"]
         starts = [call.kwargs for call in create.call_args_list]
         ends = {call.kwargs["run_id"]: call.kwargs for call in update.call_args_list}

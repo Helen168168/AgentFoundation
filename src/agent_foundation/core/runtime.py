@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
+from langchain_core.runnables import RunnableLambda
 
 from agent_foundation.core.exceptions import (
     ContextBudgetError,
@@ -92,6 +93,26 @@ class AgentRuntime:
             model_calls=state["iteration"],
             status=status,
             error=state["error"],
+        )
+
+    async def abatch(
+        self,
+        inputs: Sequence[AgentState | list[BaseMessage]],
+        *,
+        max_concurrency: int | None = None,
+        return_exceptions: bool = False,
+    ) -> list[AgentState | Exception]:
+        """按输入顺序返回独立任务的状态，可选收集 ainvoke 抛出的异常。"""
+        if max_concurrency is not None and max_concurrency <= 0:
+            raise ValueError("max_concurrency 必须大于 0")
+
+        runnable = RunnableLambda[AgentState | list[BaseMessage], AgentState | Exception](
+            self.ainvoke
+        )
+        return await runnable.abatch(
+            list(inputs),
+            config={"max_concurrency": max_concurrency},
+            return_exceptions=return_exceptions,
         )
 
     async def ainvoke(

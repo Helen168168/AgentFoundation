@@ -1,5 +1,25 @@
 # AgentFoundation
 
+## Batch execution
+
+Inside an async function, pass one message list or initial state per task.
+
+```python
+from langchain_core.messages import HumanMessage
+
+results = await agent.abatch(
+    [[HumanMessage(content=text)] for text in ("Review API", "Review UI")],
+    max_concurrency=2,
+    return_exceptions=True,
+)
+```
+
+Results follow input order. Errors handled by `ainvoke` remain failed states.
+By default an exception escaping `ainvoke` (such as `ContextBudgetError`)
+propagates and other tasks may continue. Set `return_exceptions=True` to
+collect such exceptions in their input positions. Omit `max_concurrency`
+for no explicit batch limit. Use concurrency-safe tools and middleware.
+
 ## Optional fallback models
 
 Pass ordered chat models via `create_agent(model, fallback_models=[backup])`.
