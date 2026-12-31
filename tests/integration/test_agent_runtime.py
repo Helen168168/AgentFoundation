@@ -3,16 +3,19 @@
 from collections.abc import Sequence
 from typing import Any
 
+import pytest
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from agent_foundation import ExecutionStatus, create_agent
+from agent_foundation.core.exceptions import ContextBudgetError
 
 
 class ScriptedChatModel(BaseChatModel):
-    responses: list[AIMessage]
+    responses: list[Exception | AIMessage]
+    bindings: int = 0
     received_messages: list[list[BaseMessage]] = []
     bound_tool_names: list[str] = []
 
@@ -22,6 +25,7 @@ class ScriptedChatModel(BaseChatModel):
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "ScriptedChatModel":
         self.bound_tool_names = [tool.name for tool in tools]
+        self.bindings += 1
         return self
 
     def _generate(
@@ -33,6 +37,8 @@ class ScriptedChatModel(BaseChatModel):
     ) -> ChatResult:
         self.received_messages.append(list(messages))
         response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
         return ChatResult(generations=[ChatGeneration(message=response)])
 
 
@@ -84,3 +90,67 @@ def test_separate_invocations_do_not_share_state() -> None:
     assert first.model_calls == second.model_calls == 1
     assert first.messages[0].content == "first"
     assert second.messages[0].content == "second"
+
+
+def test_fallbacks_share_tools_and_count_one_round() -> None:
+    primary = ScriptedChatModel(responses=[TimeoutError(), AIMessage(content="done")])
+    first = ScriptedChatModel(responses=[ConnectionError()])
+    second = ScriptedChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[{"name": "lookup_rule", "args": {"topic": "API"}, "id": "a"}],
+            )
+        ]
+    )
+    agent = create_agent(primary, [lookup_rule], fallback_models=[first, second], max_model_calls=2)
+    result = agent.invoke([HumanMessage(content="Review")])
+    assert result.status == ExecutionStatus.COMPLETED
+    assert result.model_calls == 2
+    assert result.messages[-1].content == "done"
+    assert len(primary.received_messages) == 2
+    assert first.received_messages == second.received_messages == primary.received_messages[:1]
+    assert [m.tool_call_id for m in result.messages if isinstance(m, ToolMessage)] == ["a"]
+    for candidate in (primary, first, second):
+        assert candidate.bound_tool_names == ["lookup_rule"]
+        assert candidate.bindings == 1
+
+
+@pytest.mark.parametrize("error", [ValueError("invalid"), AIMessage(content="ok")])
+def test_no_unnecessary_fallback(error: ValueError | AIMessage) -> None:
+    primary = ScriptedChatModel(responses=[error])
+    backup = ScriptedChatModel(responses=[])
+    result = create_agent(primary, fallback_models=[backup]).invoke([HumanMessage(content="hi")])
+    assert result.status == (
+        ExecutionStatus.FAILED if isinstance(error, ValueError) else ExecutionStatus.COMPLETED
+    )
+    assert not backup.received_messages
+
+
+def test_custom_fallback_exception_and_exhaustion() -> None:
+    primary = ScriptedChatModel(responses=[OSError("offline")])
+    backup = ScriptedChatModel(responses=[OSError("offline too")])
+    agent = create_agent(primary, fallback_models=[backup], fallback_exceptions=(OSError,))
+    result = agent.invoke([HumanMessage(content="hi")])
+    assert result.status == ExecutionStatus.FAILED
+    assert result.model_calls == 1
+    assert len(backup.received_messages) == 1
+
+
+def test_fallback_budget_before_binding() -> None:
+    primary = ScriptedChatModel(responses=[])
+    backup = ScriptedChatModel(responses=[], profile={"max_input_tokens": 1})
+    agent = create_agent(primary, [lookup_rule], fallback_models=[backup])
+    with pytest.raises(ContextBudgetError):
+        agent.invoke([HumanMessage(content="hi")])
+    assert primary.bindings == backup.bindings == 0
+
+
+def test_incompatible_fallback_tools() -> None:
+    primary = ScriptedChatModel(responses=[])
+    backup = ScriptedChatModel(responses=[], profile={"tool_calling": False})
+    agent = create_agent(primary, [lookup_rule], fallback_models=[backup])
+    result = agent.invoke([HumanMessage(content="hi")])
+    assert result.status == ExecutionStatus.FAILED
+    assert result.error and "工具调用" in result.error
+    assert primary.bindings == backup.bindings == 0

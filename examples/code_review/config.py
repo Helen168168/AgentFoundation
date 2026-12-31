@@ -3,9 +3,12 @@ import os
 from dotenv import load_dotenv
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_openai import ChatOpenAI
+from openai import APIConnectionError, InternalServerError, RateLimitError
 from pydantic import SecretStr
 
 load_dotenv()
+
+FALLBACK_EXCEPTIONS = (APIConnectionError, InternalServerError, RateLimitError)
 
 
 def create_rate_limiter() -> InMemoryRateLimiter | None:

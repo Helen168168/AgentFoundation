@@ -1,5 +1,17 @@
 # AgentFoundation
 
+## Optional fallback models
+
+Pass ordered chat models via `create_agent(model, fallback_models=[backup])`.
+Each round starts with the primary. By default only `TimeoutError` and
+`ConnectionError` trigger failover. Set `fallback_exceptions` for your SDK.
+The code review example reads comma-separated `OPENROUTER_FALLBACK_MODELS`
+(empty disables failover) and handles SDK connection, rate limit and server
+errors. All candidates receive the same messages and tool definitions.
+Choose compatible models and configure a shared safe input limit when profiles
+are missing or tokenizers differ. Each round counts once toward `max_model_calls`,
+even when it sends multiple requests.
+
 ## Model context and LangSmith
 
 Every model call checks the system prompt, full conversation and tool definitions.

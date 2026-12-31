@@ -1,7 +1,12 @@
 import asyncio
 import logging
 
-from examples.code_review.config import create_model, create_rate_limiter
+from examples.code_review.config import (
+    FALLBACK_EXCEPTIONS,
+    create_fallback_models,
+    create_model,
+    create_rate_limiter,
+)
 from examples.code_review.subagents import create_subagents
 from langchain_core.messages import HumanMessage
 
@@ -26,11 +31,14 @@ async def main() -> None:
         rate_limiter=rate_limiter,
     )
 
-    # 子 Agent 共享同一个模型及限流器
-    subagents = create_subagents(model)
+    # 主子 Agent 共享主备模型和限流器
+    fallback_models = create_fallback_models(rate_limiter=rate_limiter)
+    subagents = create_subagents(model, fallback_models=fallback_models)
 
     agent = create_agent(
         model=model,
+        fallback_models=fallback_models,
+        fallback_exceptions=FALLBACK_EXCEPTIONS,
         system_prompt="""
 你是代码审查任务负责人。
 

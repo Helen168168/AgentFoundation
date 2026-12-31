@@ -26,6 +26,8 @@ def create_agent(
     system_prompt: str = "",
     max_model_calls: int = 10,
     *,
+    fallback_models: Sequence[BaseChatModel] = (),
+    fallback_exceptions: tuple[type[Exception], ...] = (TimeoutError, ConnectionError),
     subagents: Mapping[str, SubagentSpec] | None = None,
     enable_logging: bool = False,
     enable_planning: bool = False,
@@ -67,6 +69,8 @@ def create_agent(
 
     return AgentRuntime(
         model=model,
+        fallback_models=fallback_models,
+        fallback_exceptions=fallback_exceptions,
         tools=tools,
         system_prompt=system_prompt,
         max_model_calls=max_model_calls,

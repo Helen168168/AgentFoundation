@@ -67,7 +67,7 @@ Token 计算、容量检查、文件存储、模型协议适配及追踪实现�
 | 字段 | 职责 |
 | --- | --- |
 | `messages` | 保存当前执行的消息历史 |
-| `iteration` | 记录主模型调用次数 |
+| `iteration` | 记录模型调用轮数，同一轮内切换备用模型不额外计数 |
 | `status` | 记录当前执行状态 |
 | `error` | 保存执行异常信息 |
 | `extensions` | 保存中间件扩展状态 |
@@ -90,6 +90,8 @@ Runtime 控制工具调用时机及执行顺序，ToolExecutor 负责完成具�
 ### 2.5 ModelAdapter 模型接入层
 
 `models/model_adapter.py` 统一封装 LangChain 模型调用接口，负责模型工具绑定、异步模型调用、响应类型校验及标准 `AIMessage` 返回。
+
+可通过 `fallback_models` 注入有序备用模型，默认关闭。所有已知的模型输入上限共同约束预算。首次通过输入检查后，各候选模型绑定同一组工具，再通过 `with_fallbacks` 组装。调用对象仅在本次执行中复用。每轮从主模型开始，仅在模型调用抛出 `fallback_exceptions` 指定的异常时切换。工具和中间件不参与切换。
 
 模型名称、API Key、供应商地址及模型参数由外部应用配置。框架通过 `BaseChatModel` 接入不同模型供应商，避免核心执行逻辑依赖特定模型。
 

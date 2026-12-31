@@ -159,12 +159,14 @@ class InputTokenBudget:
         max_input_tokens: int | None,
         tokenizer: Tokenizer | None,
         profile: ModelProfile | None = None,
+        fallback_profiles: Sequence[ModelProfile] = (),
     ) -> None:
-        model_limit = profile.get("max_input_tokens") if profile else None
-        if model_limit is not None:
-            max_input_tokens = (
-                model_limit if max_input_tokens is None else min(max_input_tokens, model_limit)
-            )
+        for candidate in (profile, *fallback_profiles):
+            model_limit = candidate.get("max_input_tokens") if candidate else None
+            if model_limit is not None:
+                max_input_tokens = (
+                    model_limit if max_input_tokens is None else min(max_input_tokens, model_limit)
+                )
 
         self._budget = TokenCounter.input_budget(
             max_context_tokens=max_context_tokens,
