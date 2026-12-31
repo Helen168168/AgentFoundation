@@ -47,12 +47,18 @@ def test_request() -> None:
     payload = json.loads(history)
     assert [m["role"] for m in payload] == ["system", "user", "assistant", "tool"]
     assert [m["content"] for m in payload] == ["instructions", "weather", "", "sunny"]
-    assert payload[2]["tool_calls"][0]["args"] == {"city": "北京"}
+    call = payload[2]["tool_calls"][0]
+    assert call["id"] == "a"
+    assert call["function"]["name"] == "lookup"
+    assert json.loads(call["function"]["arguments"]) == {"city": "北京"}
     assert payload[3]["tool_call_id"] == "a"
     assert "ignored" not in history
     assert definitions.count("查询天气") == definitions.count("lookup") == 1
-    assert json.loads(definitions)[0]["parameters"]["properties"]["city"]["type"] == "string"
-    assert result == 2
+    tool = json.loads(definitions)[0]
+    assert tool["type"] == "function"
+    assert tool["function"]["parameters"]["properties"]["city"]["type"] == "string"
+    # Native function arguments include a space after the JSON colon.
+    assert result == 3
     assert counter.count_tools([]) == counter.count_messages([]) == 0
 
 

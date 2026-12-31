@@ -4,7 +4,11 @@
 
 Every model call checks the system prompt, full conversation and tool definitions.
 Set `max_context_tokens` to the model window and reserve `max_output_tokens` for
-the response. An optional `max_input_tokens` further caps input. If the estimate
+the response. Both the optional `max_input_tokens` and the model profile's
+`max_input_tokens` cap input when present. The profile never increases the
+configured window or changes the output reservation. Estimates use LangChain's
+OpenAI-format message and tool conversions with the configured tokenizer.
+If the estimate
 exceeds the budget, both `invoke` and `ainvoke` raise `ContextBudgetError` before
 calling the model. User messages and conversation history remain unchanged.
 

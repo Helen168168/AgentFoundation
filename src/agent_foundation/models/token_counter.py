@@ -5,8 +5,10 @@ from contextlib import ExitStack, contextmanager
 from typing import Protocol
 
 import tiktoken
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.language_models import ModelProfile
+from langchain_core.messages import BaseMessage, SystemMessage, convert_to_openai_messages
 from langchain_core.tools import BaseTool
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from langsmith import trace, tracing_context
 from langsmith.utils import tracing_is_enabled
 
@@ -66,34 +68,6 @@ class TiktokenTokenizer:
 
     def encode(self, text: str) -> list[int]:
         return self._encoding.encode_ordinary(text)
-
-
-def _message_to_dict(message: BaseMessage) -> dict[str, object]:
-    """将 LangChain 消息转换为统一的数据结构。"""
-
-    role = {
-        "human": "user",
-        "ai": "assistant",
-    }.get(message.type, message.type)
-
-    result: dict[str, object] = {
-        "role": role,
-        "content": message.content,
-    }
-
-    if message.name:
-        result["name"] = message.name
-
-    if isinstance(message, ToolMessage):
-        result["tool_call_id"] = message.tool_call_id
-
-    if isinstance(message, AIMessage):
-        tool_calls = message.additional_kwargs.get("tool_calls") or message.tool_calls
-
-        if tool_calls:
-            result["tool_calls"] = tool_calls
-
-    return result
 
 
 class TokenCounter:
@@ -164,40 +138,10 @@ class TokenCounter:
         return self.count_messages(messages) + self.count_tools(tools)
 
     def count_messages(self, messages: Sequence[BaseMessage]) -> int:
-        message_data = [_message_to_dict(message) for message in messages]
-
-        return self._count_data(message_data) if messages else 0
+        return self._count_data(convert_to_openai_messages(list(messages))) if messages else 0
 
     def count_tools(self, tools: Sequence[BaseTool]) -> int:
-        tool_data = []
-
-        for tool in tools:
-            schema = tool.tool_call_schema
-
-            if hasattr(schema, "model_json_schema"):
-                parameters = schema.model_json_schema()
-            elif isinstance(schema, dict):
-                parameters = schema
-            else:
-                parameters = schema.schema()
-
-            parameters = dict(parameters)
-
-            if parameters.get("title") == tool.name:
-                parameters.pop("title")
-
-            if parameters.get("description") == tool.description:
-                parameters.pop("description")
-
-            tool_data.append(
-                {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": parameters,
-                }
-            )
-
-        return self._count_data(tool_data) if tools else 0
+        return self._count_data([convert_to_openai_tool(tool) for tool in tools]) if tools else 0
 
 
 def _input_counter(tokenizer: Tokenizer | None) -> TokenCounter:
@@ -214,7 +158,14 @@ class InputTokenBudget:
         max_output_tokens: int,
         max_input_tokens: int | None,
         tokenizer: Tokenizer | None,
+        profile: ModelProfile | None = None,
     ) -> None:
+        model_limit = profile.get("max_input_tokens") if profile else None
+        if model_limit is not None:
+            max_input_tokens = (
+                model_limit if max_input_tokens is None else min(max_input_tokens, model_limit)
+            )
+
         self._budget = TokenCounter.input_budget(
             max_context_tokens=max_context_tokens,
             max_output_tokens=max_output_tokens,

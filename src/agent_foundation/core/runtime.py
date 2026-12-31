@@ -59,6 +59,7 @@ class AgentRuntime:
             max_output_tokens=max_output_tokens,
             max_input_tokens=max_input_tokens,
             tokenizer=tokenizer,
+            profile=self._model_adapter.profile,
         )
 
     def invoke(

@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from examples.code_review.config import create_model
+from examples.code_review.config import create_model, create_rate_limiter
 from examples.code_review.subagents import create_subagents
 from langchain_core.messages import HumanMessage
 
@@ -18,8 +18,15 @@ async def main() -> None:
         format=("%(asctime)s | %(levelname)s | %(message)s"),
     )
 
-    model = create_model()
+    # 创建共享请求限流器
+    rate_limiter = create_rate_limiter()
 
+    # 创建主模型
+    model = create_model(
+        rate_limiter=rate_limiter,
+    )
+
+    # 子 Agent 共享同一个模型及限流器
     subagents = create_subagents(model)
 
     agent = create_agent(

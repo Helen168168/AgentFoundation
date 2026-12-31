@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from langchain_core.language_models import BaseChatModel
+from langchain_core.language_models import BaseChatModel, ModelProfile
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
@@ -12,6 +12,12 @@ class ModelAdapter:
 
     def __init__(self, model: BaseChatModel) -> None:
         self._model = model
+
+    @property
+    def profile(self) -> ModelProfile:
+        """读取模型声明的能力，缺失字段表示未知。"""
+        profile = self._model.profile
+        return profile if isinstance(profile, dict) else {}
 
     def bind_tools(
         self,

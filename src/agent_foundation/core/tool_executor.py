@@ -45,10 +45,14 @@ class ToolExecutor:
         if inspect.iscoroutinefunction(tool):
             return StructuredTool.from_function(
                 coroutine=tool,
+                handle_tool_error=True,
+                handle_validation_error="工具参数错误，请根据参数定义重新调用。",
             )
 
         return StructuredTool.from_function(
             func=tool,
+            handle_tool_error=True,
+            handle_validation_error="工具参数错误，请根据参数定义重新调用。",
         )
 
     def get_tools(self) -> list[BaseTool]:

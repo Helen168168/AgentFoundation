@@ -97,6 +97,8 @@ Runtime 控制工具调用时机及执行顺序，ToolExecutor 负责完成具�
 
 `models/token_counter.py` 负责模型调用前的输入容量保护及 LangSmith 执行追踪。
 
+创建 Runtime 时，ModelAdapter 提供原生 ModelProfile。输入预算取上下文窗口扣除输出预留后的余额、用户输入上限和模型输入上限中的最小值。缺省上限不参与计算。模型最大输出能力不会自动成为输出预留。估算时使用 LangChain 的 OpenAI 格式消息和工具转换函数，再交给配置的分词器计数。实际模型请求仍使用原始消息和工具。
+
 | 组件 | 职责 |
 | --- | --- |
 | `Tokenizer` | 定义统一文本编码接口 |
