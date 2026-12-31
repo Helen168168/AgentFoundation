@@ -141,6 +141,6 @@ uv run pre-commit install --hook-type pre-commit --hook-type commit-msg
 - `examples/`：独立业务示例
 - `tests/unit/`：单元测试
 - `tests/integration/`：集成测试
-- `docs/`：架构、设计、规范、决策和使用文档
+- `docs/`：架构说明和开发规范
 
 当前仅提供包结构和开发工具配置，不包含 Agent 执行逻辑或中间件实现。

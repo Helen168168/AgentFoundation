@@ -137,7 +137,7 @@ Runtime 控制工具调用时机及执行顺序，ToolExecutor 负责完成具�
 | `MiddlewareManager` | 收集工具、组装提示词、调度生命周期及资源清理 |
 | `StorageMiddleware` | 大型工具结果卸载、分页回读及临时文件清理 |
 | `LoggingMiddleware` | 记录 Agent、模型及工具执行日志 |
-| `ModelLimitMiddleware` | 检查模型调用次数限制 |
+| `ModelLimitMiddleware` | 可选，按状态中的 `iteration` 设置额外限制。`AgentRuntime` 已独立执行 `max_model_calls` 限制，工厂默认不注册此中间件 |
 | `PlanningMiddleware` | 提供任务规划工具，维护任务列表及执行进度 |
 | `SubagentMiddleware` | 注册子 Agent，提供任务委派及结果返回能力 |
 

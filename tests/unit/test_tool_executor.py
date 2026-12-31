@@ -6,11 +6,30 @@ from langchain_core.messages import (
     HumanMessage,
     ToolMessage,
 )
+from langchain_core.tools import tool
 
 from agent_foundation import (
     create_agent,
     create_initial_state,
 )
+from agent_foundation.core.tool_executor import ToolExecutor
+
+
+@pytest.mark.asyncio
+async def test_tool_preserves_artifact_separately_from_content() -> None:
+    @tool(response_format="content_and_artifact")
+    def lookup(city: str) -> tuple[str, dict[str, int]]:
+        """Return a forecast and its measurements."""
+        return f"{city} is sunny", {"temperature": 25}
+
+    result = await ToolExecutor([lookup]).execute(
+        {"name": "lookup", "args": {"city": "Beijing"}, "id": "call_001", "type": "tool_call"}
+    )
+
+    assert result.status == "success"
+    assert result.tool_call_id == "call_001"
+    assert result.content == "Beijing is sunny"
+    assert result.artifact == {"temperature": 25}
 
 
 def get_data() -> str:

@@ -4,14 +4,9 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
 from agent_foundation.core.runtime import AgentRuntime
-from agent_foundation.core.tool_executor import (
-    ToolLike,
-)
+from agent_foundation.core.tool_executor import ToolLike
 from agent_foundation.middleware.base_interface import AgentMiddleware
 from agent_foundation.middleware.logging import LoggingMiddleware
-from agent_foundation.middleware.model_limit import (
-    ModelLimitMiddleware,
-)
 from agent_foundation.middleware.planning import PlanningMiddleware
 from agent_foundation.middleware.storage import StorageMiddleware
 from agent_foundation.middleware.subagent import (
@@ -45,12 +40,6 @@ def create_agent(
 
     if enable_logging:
         agent_middlewares.append(LoggingMiddleware())
-
-    agent_middlewares.append(
-        ModelLimitMiddleware(
-            max_calls=max_model_calls,
-        )
-    )
 
     if enable_planning:
         agent_middlewares.append(PlanningMiddleware())
