@@ -1,5 +1,18 @@
 # AgentFoundation
 
+## Publishing
+
+Create a GitHub environment named `pypi` restricted to tags matching `v*`.
+Register a PyPI pending publisher for `agent-foundation` using
+`Helen168168/AgentFoundation`, workflow `quality.yml`, environment `pypi`.
+Restrict release tag creation to trusted maintainers.
+
+After CI passes on the intended commit, tag it with `v` plus the exact
+`uv version --short` output and push that tag. This triggers a public
+PyPI release after quality checks and an isolated wheel import test.
+Use a new version for each release. Consumers can run
+`uv add "agent-foundation==0.1.0"` after the first successful upload.
+
 ## System prompt templates
 
 Plain strings keep literal braces. For dynamic instructions, use a trusted
