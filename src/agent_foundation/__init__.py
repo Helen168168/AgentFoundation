@@ -9,7 +9,10 @@ from agent_foundation.core.state import (
 )
 from agent_foundation.factory import create_agent
 from agent_foundation.middleware.base_interface import AgentMiddleware
-from agent_foundation.middleware.subagent import SubagentSpec
+from agent_foundation.middleware.subagent import (
+    SubagentConfig,
+    SubagentSpec,
+)
 
 __all__ = [
     "AgentMiddleware",
@@ -22,4 +25,5 @@ __all__ = [
     "Todo",
     "create_agent",
     "create_initial_state",
+    "SubagentConfig",
 ]

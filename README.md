@@ -13,6 +13,21 @@ PyPI release after quality checks and an isolated wheel import test.
 Use a new version for each release. Consumers can run
 `uv add "agent-foundation==0.1.0"` after the first successful upload.
 
+## Subagents
+
+```python
+from agent_foundation import SubagentConfig, create_agent
+
+reviewers: list[SubagentConfig] = [
+    {"name": "reviewer", "description": "Code review", "system_prompt": "Review code."}
+]
+agent = create_agent(model=model, subagents=reviewers)
+```
+
+Children inherit the model and model call limit unless overridden. Each child
+has its own messages, tools and middleware. Names must be unique and nonblank.
+The existing mapping of names to prebuilt `SubagentSpec` objects remains supported.
+
 ## System prompt templates
 
 Plain strings keep literal braces. For dynamic instructions, use a trusted

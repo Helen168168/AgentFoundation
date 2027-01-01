@@ -1,8 +1,9 @@
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 
 from agent_foundation.core.state import (
@@ -14,6 +15,18 @@ from agent_foundation.middleware.base_interface import AgentMiddleware
 
 if TYPE_CHECKING:
     from agent_foundation.core.runtime import AgentRuntime
+
+
+class SubagentConfig(TypedDict):
+    """Declarative child configuration resolved by create_agent."""
+
+    name: str
+    description: str
+    system_prompt: str
+    tools: NotRequired[Sequence[ToolLike]]
+    model: NotRequired[BaseChatModel]
+    max_model_calls: NotRequired[int]
+    middlewares: NotRequired[Sequence[AgentMiddleware]]
 
 
 @dataclass(frozen=True)
