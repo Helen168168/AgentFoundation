@@ -1,5 +1,6 @@
 """Integration tests for the complete model-tool-model loop."""
 
+import json
 from collections.abc import Sequence
 from typing import Any
 
@@ -45,6 +46,46 @@ class ScriptedChatModel(BaseChatModel):
 def lookup_rule(topic: str) -> str:
     """Look up an architecture rule."""
     return f"Rule for {topic}"
+
+
+@pytest.mark.asyncio
+async def test_declarative_subagent_execution() -> None:
+    model = ScriptedChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "task",
+                        "args": {"subagent_type": "reviewer", "description": "审查代码"},
+                        "id": "call_001",
+                    }
+                ],
+            ),
+            AIMessage(content="子 Agent 执行完成"),
+            AIMessage(content="汇总完成"),
+        ]
+    )
+    agent = create_agent(
+        model=model,
+        subagents=[{"name": "reviewer", "description": "代码审查", "system_prompt": "你是审查员"}],
+    )
+    state = await agent.ainvoke([HumanMessage(content="请委派任务")])
+    assert state["status"] == "completed"
+    assert state["iteration"] == 2
+    assert [m.content for m in model.received_messages[1]] == ["你是审查员", "审查代码"]
+    result = state["messages"][-2]
+    assert isinstance(result, ToolMessage)
+    assert result.tool_call_id == "call_001"
+    assert isinstance(result.content, str)
+    assert json.loads(result.content) == {
+        "subagent": "reviewer",
+        "status": "completed",
+        "iteration": 1,
+        "error": None,
+        "result": "子 Agent 执行完成",
+    }
+    assert state["messages"][-1].content == "汇总完成"
 
 
 def test_agent_loop_dispatches_tool_and_returns_final_answer() -> None:

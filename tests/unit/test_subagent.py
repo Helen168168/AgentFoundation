@@ -2,57 +2,69 @@ import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from agent_foundation import create_agent
-from agent_foundation.core.state import create_initial_state
-from agent_foundation.core.tool_executor import ToolExecutor
-from agent_foundation.middleware.subagent import (
-    SubagentMiddleware,
-    SubagentSpec,
-)
+from agent_foundation import SubagentConfig, create_agent
 
 
 @pytest.mark.asyncio
 async def test_subagent_execution() -> None:
-
     model = MagicMock()
 
-    model.ainvoke = AsyncMock(return_value=AIMessage(content="子 Agent 执行完成"))
+    model.bind_tools.return_value = model
 
-    child = create_agent(model=model)
-
-    middleware = SubagentMiddleware(
-        {
-            "reviewer": SubagentSpec(
-                description="代码审查",
-                agent=child,
-            )
-        }
+    model.ainvoke = AsyncMock(
+        side_effect=[
+            # 第一次：主 Agent 委派任务
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "task",
+                        "args": {
+                            "subagent_type": "reviewer",
+                            "description": "审查代码",
+                        },
+                        "id": "call_001",
+                    }
+                ],
+            ),
+            # 第二次：子 Agent 返回结果
+            AIMessage(content="子 Agent 执行完成"),
+            # 第三次：主 Agent 汇总结果
+            AIMessage(content="代码审查完成"),
+        ]
     )
 
-    state = create_initial_state([])
-
-    executor = ToolExecutor(middleware.get_tools(state))
-
-    result = await executor.execute(
+    subagents: list[SubagentConfig] = [
         {
-            "name": "task",
-            "args": {
-                "subagent_type": "reviewer",
-                "description": "审查代码",
-            },
-            "id": "call_001",
-            "type": "tool_call",
+            "name": "reviewer",
+            "description": "代码审查",
+            "system_prompt": "你是一名代码审查专家",
+            "tools": [],
         }
+    ]
+
+    agent = create_agent(
+        model=model,
+        subagents=subagents,
     )
 
+    state = await agent.ainvoke([HumanMessage(content="请审查代码")])
+
+    assert state["status"] == "completed"
+    assert state["iteration"] == 2
+    assert state["messages"][-1].content == "代码审查完成"
+
+    result = state["messages"][-2]
+
+    assert isinstance(result, ToolMessage)
     assert isinstance(result.content, str)
 
     data = json.loads(result.content)
 
+    assert data["subagent"] == "reviewer"
     assert data["status"] == "completed"
-
     assert data["result"] == "子 Agent 执行完成"
 
-    assert state["messages"] == []
+    assert model.ainvoke.await_count == 3

@@ -10,6 +10,7 @@ from agent_foundation.middleware.logging import LoggingMiddleware
 from agent_foundation.middleware.planning import PlanningMiddleware
 from agent_foundation.middleware.storage import StorageMiddleware
 from agent_foundation.middleware.subagent import (
+    SubagentConfig,
     SubagentMiddleware,
     SubagentSpec,
 )
@@ -24,7 +25,7 @@ def create_agent(
     *,
     fallback_models: Sequence[BaseChatModel] = (),
     fallback_exceptions: tuple[type[Exception], ...] = (TimeoutError, ConnectionError),
-    subagents: Mapping[str, SubagentSpec] | None = None,
+    subagents: Sequence[SubagentConfig] | Mapping[str, SubagentSpec] | None = None,
     enable_logging: bool = False,
     enable_planning: bool = False,
     enable_offloading: bool = False,
@@ -45,7 +46,25 @@ def create_agent(
         agent_middlewares.append(PlanningMiddleware())
 
     if subagents:
-        agent_middlewares.append(SubagentMiddleware(subagents))
+        if isinstance(subagents, Mapping):
+            specs = dict(subagents)
+        else:
+            specs = {}
+            for config in subagents:
+                name = config["name"]
+                if not name.strip() or name in specs:
+                    raise ValueError(f"Invalid or duplicate subagent name: {name!r}")
+                specs[name] = SubagentSpec(
+                    description=config["description"],
+                    agent=create_agent(
+                        model=config.get("model", model),
+                        system_prompt=config["system_prompt"],
+                        tools=config.get("tools", ()),
+                        max_model_calls=config.get("max_model_calls", max_model_calls),
+                        middlewares=config.get("middlewares", ()),
+                    ),
+                )
+        agent_middlewares.append(SubagentMiddleware(specs))
 
     if enable_offloading:
         agent_middlewares.append(

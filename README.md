@@ -25,6 +25,21 @@ merge the published tag into `develop` manually. Never move published tags.
 For manual recovery, pushing a new tag matching `v` plus `uv version --short`
 on an unpublished version runs checks and publication without a bump or sync.
 
+## Subagents
+
+```python
+from agent_foundation import SubagentConfig, create_agent
+
+reviewers: list[SubagentConfig] = [
+    {"name": "reviewer", "description": "Code review", "system_prompt": "Review code."}
+]
+agent = create_agent(model=model, subagents=reviewers)
+```
+
+Children inherit the model and model call limit unless overridden. Each child
+has its own messages, tools and middleware. Names must be unique and nonblank.
+The existing mapping of names to prebuilt `SubagentSpec` objects remains supported.
+
 ## System prompt templates
 
 Plain strings keep literal braces. For dynamic instructions, use a trusted
