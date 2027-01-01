@@ -3,12 +3,14 @@ name: Quality
 on:
   push:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
 
 permissions:
   contents: read
 
 jobs:
   quality:
+    if: github.event.action != 'closed' || github.event.pull_request.merged
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -39,14 +41,63 @@ jobs:
       - name: Build package
         run: uv build
 
-      - name: Verify release tag and save distributions
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  release:
+    needs: quality
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event.action == 'closed' && github.event.pull_request.merged &&
+       github.base_ref == 'main' && github.head_ref == 'develop' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: latest-known
+      - name: Determine release version
+        id: version
+        shell: bash
         run: |
-          test "$GITHUB_REF_NAME" = "v$(uv version --short)"
+          current="v$(uv version --short)"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF_NAME" = "$current"
+          else
+            git merge-base --is-ancestor "refs/tags/$current" HEAD
+            uv sync --locked --all-groups
+            uv run --locked cz bump --yes --changelog --version-files-only || {
+              code=$?
+              if [[ "$code" == 21 ]]; then
+                echo "No releasable changes."
+                exit 0
+              fi
+              exit "$code"
+            }
+            uv lock
+            current="v$(uv version --short)"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pyproject.toml uv.lock CHANGELOG.md
+            uv run --locked cz check --message "chore: release $current"
+            git commit -m "chore: release $current"
+            git tag "$current"
+          fi
+          echo "tag=$current" >> "$GITHUB_OUTPUT"
+
+      - name: Build and verify wheel
+        if: steps.version.outputs.tag != ''
+        run: |
+          uv build
           uv run --isolated --no-project --with dist/*.whl python -I -c 'from agent_foundation import create_agent'
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: steps.version.outputs.tag != ''
         with:
           name: distributions
           path: |
@@ -54,9 +105,15 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
 
+      - name: Push version and tag together
+        if: github.event_name == 'pull_request' && steps.version.outputs.tag != ''
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
+
   publish:
-    needs: quality
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    if: needs.release.outputs.tag != ''
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -67,3 +124,23 @@ jobs:
           name: distributions
           path: dist
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  sync-develop:
+    needs: [release, publish]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: develop
+          fetch-depth: 0
+      - name: Merge published version into develop
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge --no-edit -m "chore: sync $TAG into develop" "refs/tags/$TAG"
+          git push origin HEAD:refs/heads/develop

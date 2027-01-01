@@ -2,16 +2,28 @@
 
 ## Publishing
 
-Create a GitHub environment named `pypi` restricted to tags matching `v*`.
+Allow the GitHub environment `pypi` to deploy from branch `main` and tags `v*`.
 Register a PyPI pending publisher for `agent-foundation` using
 `Helen168168/AgentFoundation`, workflow `quality.yml`, environment `pypi`.
 Restrict release tag creation to trusted maintainers.
 
-After CI passes on the intended commit, tag it with `v` plus the exact
-`uv version --short` output and push that tag. This triggers a public
-PyPI release after quality checks and an isolated wheel import test.
-Use a new version for each release. Consumers can run
-`uv add "agent-foundation==0.1.0"` after the first successful upload.
+Keep `develop` after merging. Repository rules must allow the release job
+to push fast-forward updates to both branches and create version tags.
+Merge a same-repository PR from `develop` into `main` using a merge commit.
+For squash merges, use a Conventional Commit title and message.
+Direct branch pushes only run checks.
+
+After checks pass, Commitizen reads commits since the current version tag.
+`fix:` bumps patch, `feat:` bumps minor and breaking changes bump major.
+Documentation-only changes skip publication. The workflow updates the
+version, lockfile and changelog, checks the wheel, then pushes the release
+commit and tag atomically. The same run publishes to PyPI and merges the
+release back into `develop`. Wait for completion before merging another PR.
+
+If publication fails after tagging, rerun the failed jobs. If only sync fails,
+merge the published tag into `develop` manually. Never move published tags.
+For manual recovery, pushing a new tag matching `v` plus `uv version --short`
+on an unpublished version runs checks and publication without a bump or sync.
 
 ## System prompt templates
 
