@@ -1,9 +1,11 @@
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda
 
 from agent_foundation.core.exceptions import (
     ContextBudgetError,
@@ -35,10 +37,12 @@ class AgentRuntime:
         self,
         model: BaseChatModel,
         tools: Sequence[ToolLike] = (),
-        system_prompt: str = "",
+        system_prompt: str | ChatPromptTemplate = "",
         max_model_calls: int = 10,
         middlewares: Sequence[AgentMiddleware] = (),
         *,
+        fallback_models: Sequence[BaseChatModel] = (),
+        fallback_exceptions: tuple[type[Exception], ...] = (TimeoutError, ConnectionError),
         max_input_tokens: int | None = None,
         max_context_tokens: int = 16000,
         max_output_tokens: int = 0,
@@ -47,7 +51,9 @@ class AgentRuntime:
         if max_model_calls <= 0:
             raise ValueError("最大模型调用次数必须大于 0")
 
-        self._model_adapter = ModelAdapter(model)
+        self._model_adapter = ModelAdapter(
+            model, fallback_models=fallback_models, fallback_exceptions=fallback_exceptions
+        )
         self.tools = tuple(tools)
         self._system_prompt = system_prompt
         self._max_model_calls = max_model_calls
@@ -59,15 +65,19 @@ class AgentRuntime:
             max_output_tokens=max_output_tokens,
             max_input_tokens=max_input_tokens,
             tokenizer=tokenizer,
+            profile=self._model_adapter.profile,
+            fallback_profiles=self._model_adapter.fallback_profiles,
         )
 
     def invoke(
         self,
         messages: list[BaseMessage],
+        *,
+        prompt_variables: Mapping[str, object] | None = None,
     ) -> ExecutionResult:
         """同步执行 Agent。"""
 
-        state = asyncio.run(self.ainvoke(messages))
+        state = asyncio.run(self.ainvoke(messages, prompt_variables=prompt_variables))
 
         if state["extensions"].get("max_model_calls_exceeded"):
             return ExecutionResult(
@@ -88,9 +98,33 @@ class AgentRuntime:
             error=state["error"],
         )
 
+    async def abatch(
+        self,
+        inputs: Sequence[AgentState | list[BaseMessage]],
+        *,
+        max_concurrency: int | None = None,
+        return_exceptions: bool = False,
+        prompt_variables: Mapping[str, object] | None = None,
+    ) -> list[AgentState | Exception]:
+        """按输入顺序返回独立任务的状态，可选收集 ainvoke 抛出的异常。"""
+        if max_concurrency is not None and max_concurrency <= 0:
+            raise ValueError("max_concurrency 必须大于 0")
+
+        runnable = RunnableLambda[AgentState | list[BaseMessage], AgentState | Exception](
+            self.ainvoke
+        )
+        return await runnable.abatch(
+            list(inputs),
+            config={"max_concurrency": max_concurrency},
+            return_exceptions=return_exceptions,
+            prompt_variables=prompt_variables,
+        )
+
     async def ainvoke(
         self,
         state: AgentState | list[BaseMessage],
+        *,
+        prompt_variables: Mapping[str, object] | None = None,
     ) -> AgentState:
         """异步执行 Agent，统一管理完整执行生命周期。"""
 
@@ -117,9 +151,12 @@ class AgentRuntime:
                 # 2. 初始化工具执行器
                 executor = ToolExecutor(tools)
                 model_tools = executor.get_tools()
+                runnable = None
 
                 # 3. 组装系统提示词
-                system_prompt = middleware.build_system_prompt(self._system_prompt)
+                system_prompt = middleware.build_system_prompt(
+                    self._system_prompt, prompt_variables
+                )
 
                 # 4. Agent 执行前钩子
                 await middleware.before_agent(state)
@@ -145,10 +182,9 @@ class AgentRuntime:
                     state["iteration"] = model_calls
 
                     # 9. 调用模型
-                    result = await self._model_adapter.ainvoke(
-                        messages=model_messages,
-                        tools=model_tools,
-                    )
+                    if runnable is None:
+                        runnable = self._model_adapter.build_runnable(model_tools)
+                    result = await self._model_adapter.ainvoke(model_messages, runnable=runnable)
 
                     state["messages"].append(result)
 

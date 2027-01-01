@@ -1,16 +1,12 @@
 from collections.abc import Mapping, Sequence
 
 from langchain_core.language_models import BaseChatModel
+from langchain_core.prompts import ChatPromptTemplate
 
 from agent_foundation.core.runtime import AgentRuntime
-from agent_foundation.core.tool_executor import (
-    ToolLike,
-)
+from agent_foundation.core.tool_executor import ToolLike
 from agent_foundation.middleware.base_interface import AgentMiddleware
 from agent_foundation.middleware.logging import LoggingMiddleware
-from agent_foundation.middleware.model_limit import (
-    ModelLimitMiddleware,
-)
 from agent_foundation.middleware.planning import PlanningMiddleware
 from agent_foundation.middleware.storage import StorageMiddleware
 from agent_foundation.middleware.subagent import (
@@ -23,9 +19,11 @@ from agent_foundation.models.token_counter import Tokenizer
 def create_agent(
     model: BaseChatModel,
     tools: Sequence[ToolLike] = (),
-    system_prompt: str = "",
+    system_prompt: str | ChatPromptTemplate = "",
     max_model_calls: int = 10,
     *,
+    fallback_models: Sequence[BaseChatModel] = (),
+    fallback_exceptions: tuple[type[Exception], ...] = (TimeoutError, ConnectionError),
     subagents: Mapping[str, SubagentSpec] | None = None,
     enable_logging: bool = False,
     enable_planning: bool = False,
@@ -42,12 +40,6 @@ def create_agent(
 
     if enable_logging:
         agent_middlewares.append(LoggingMiddleware())
-
-    agent_middlewares.append(
-        ModelLimitMiddleware(
-            max_calls=max_model_calls,
-        )
-    )
 
     if enable_planning:
         agent_middlewares.append(PlanningMiddleware())
@@ -67,6 +59,8 @@ def create_agent(
 
     return AgentRuntime(
         model=model,
+        fallback_models=fallback_models,
+        fallback_exceptions=fallback_exceptions,
         tools=tools,
         system_prompt=system_prompt,
         max_model_calls=max_model_calls,

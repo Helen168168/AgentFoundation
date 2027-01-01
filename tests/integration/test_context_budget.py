@@ -13,6 +13,38 @@ from agent_foundation.middleware.storage import StorageMiddleware
 from agent_foundation.models.token_counter import TokenCounter
 
 
+@pytest.mark.parametrize(
+    ("model_delta", "manual_delta", "allowed"),
+    [(0, None, True), (-1, None, False), (-1, 1, False), (1, -1, False), (None, 0, True)],
+)
+async def test_profile_input_limit(
+    model_delta: int | None, manual_delta: int | None, allowed: bool
+) -> None:
+    messages = [HumanMessage(content="你好")]
+    size = TokenCounter(Characters()).estimate_input(messages)
+    model = MagicMock()
+    model.profile = {"max_output_tokens": 1000}
+    if model_delta is not None:
+        model.profile["max_input_tokens"] = size + model_delta
+    model.ainvoke = AsyncMock(return_value=AIMessage(content="ok"))
+    agent = create_agent(
+        model,
+        tokenizer=Characters(),
+        max_context_tokens=size + 10,
+        max_output_tokens=5,
+        max_input_tokens=None if manual_delta is None else size + manual_delta,
+    )
+    if allowed:
+        assert (await agent.ainvoke(messages))["status"] == "completed"
+        model.ainvoke.assert_awaited_once_with(messages)
+    else:
+        with pytest.raises(
+            ContextBudgetError, match=f"Input {size} tokens exceeds budget {size - 1}"
+        ):
+            await agent.ainvoke(messages)
+        model.ainvoke.assert_not_called()
+
+
 class Characters:
     def encode(self, text: str) -> range:
         return range(len(text))

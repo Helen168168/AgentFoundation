@@ -56,7 +56,11 @@ Factory 不参与具体任务执行及业务逻辑处理。
 - 控制执行次数及终止条件。
 - 处理执行异常及资源清理。
 
-Runtime 保留 `invoke()` 和 `ainvoke()` 两种调用方式，统一复用异步核心执行流程。
+Runtime 的 `invoke()` 和 `abatch()` 共用 `ainvoke()` 的异步核心执行流程。
+
+`system_prompt` 接受原样保留的字符串或 LangChain 的 `ChatPromptTemplate`。三个入口都可通过 `prompt_variables` 传入可信配置，同一批任务共享这组变量。用户输入应保留在 `HumanMessage` 中。每次执行在 `before_agent` 前渲染一次模板，仅允许文本系统消息。中间件提示词按原顺序追加，不做变量替换。合并结果参与每轮完整输入预算检查，不写入消息历史。缺少变量或消息类型不合法时，执行返回失败状态。
+
+`abatch()` 通过 LangChain 的 `RunnableLambda.abatch` 按输入顺序返回结果。`max_concurrency` 限制同时执行的任务数，默认不额外限制。每项独立创建执行状态、中间件管理器及追踪记录。工具和中间件实例可以共享，任务数据应保存在执行状态中。已处理的错误仍返回失败状态。未处理的异常默认向外传播，其他任务可能继续执行。开启 `return_exceptions` 后，异常保留在对应的结果位置。
 
 Token 计算、容量检查、文件存储、模型协议适配及追踪实现应封装在各自模块中，避免 Runtime 承担过多具体实现。
 
@@ -67,7 +71,7 @@ Token 计算、容量检查、文件存储、模型协议适配及追踪实现�
 | 字段 | 职责 |
 | --- | --- |
 | `messages` | 保存当前执行的消息历史 |
-| `iteration` | 记录主模型调用次数 |
+| `iteration` | 记录模型调用轮数，同一轮内切换备用模型不额外计数 |
 | `status` | 记录当前执行状态 |
 | `error` | 保存执行异常信息 |
 | `extensions` | 保存中间件扩展状态 |
@@ -91,11 +95,15 @@ Runtime 控制工具调用时机及执行顺序，ToolExecutor 负责完成具�
 
 `models/model_adapter.py` 统一封装 LangChain 模型调用接口，负责模型工具绑定、异步模型调用、响应类型校验及标准 `AIMessage` 返回。
 
+可通过 `fallback_models` 注入有序备用模型，默认关闭。所有已知的模型输入上限共同约束预算。首次通过输入检查后，各候选模型绑定同一组工具，再通过 `with_fallbacks` 组装。调用对象仅在本次执行中复用。每轮从主模型开始，仅在模型调用抛出 `fallback_exceptions` 指定的异常时切换。工具和中间件不参与切换。
+
 模型名称、API Key、供应商地址及模型参数由外部应用配置。框架通过 `BaseChatModel` 接入不同模型供应商，避免核心执行逻辑依赖特定模型。
 
 ### 2.6 Token 管理与追踪层
 
 `models/token_counter.py` 负责模型调用前的输入容量保护及 LangSmith 执行追踪。
+
+创建 Runtime 时，ModelAdapter 提供原生 ModelProfile。输入预算取上下文窗口扣除输出预留后的余额、用户输入上限和模型输入上限中的最小值。缺省上限不参与计算。模型最大输出能力不会自动成为输出预留。估算时使用 LangChain 的 OpenAI 格式消息和工具转换函数，再交给配置的分词器计数。实际模型请求仍使用原始消息和工具。
 
 | 组件 | 职责 |
 | --- | --- |
@@ -129,7 +137,7 @@ Runtime 控制工具调用时机及执行顺序，ToolExecutor 负责完成具�
 | `MiddlewareManager` | 收集工具、组装提示词、调度生命周期及资源清理 |
 | `StorageMiddleware` | 大型工具结果卸载、分页回读及临时文件清理 |
 | `LoggingMiddleware` | 记录 Agent、模型及工具执行日志 |
-| `ModelLimitMiddleware` | 检查模型调用次数限制 |
+| `ModelLimitMiddleware` | 可选，按状态中的 `iteration` 设置额外限制。`AgentRuntime` 已独立执行 `max_model_calls` 限制，工厂默认不注册此中间件 |
 | `PlanningMiddleware` | 提供任务规划工具，维护任务列表及执行进度 |
 | `SubagentMiddleware` | 注册子 Agent，提供任务委派及结果返回能力 |
 
